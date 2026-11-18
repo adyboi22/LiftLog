@@ -1,10 +1,22 @@
-# LiftLog — Phase 1 starter
+# LiftLog – Version 2
 
-A mobile-first React + TypeScript + Vite starter for a personal workout diary.
+LiftLog is a React + TypeScript workout diary built with Vite.
+
+## Version 2 features
+
+- Monthly calendar with previous/next navigation and date selection
+- Workout indicators for planned and completed sessions
+- Add workouts to past, present, or future dates
+- Push, Pull, Legs, and Custom workout categories
+- Multiple workouts on the same date
+- Planned/completed status with one-click toggle
+- Edit and delete historical workouts
+- Browser `localStorage` persistence
+- Home dashboard summary and recent sessions
 
 ## Requirements
-- Node.js 20.19+ or 22.12+
-- npm
+
+- Node.js and npm
 
 ## Run locally
 
@@ -13,18 +25,16 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (usually http://localhost:5173).
-
-## Build check
+## Production build
 
 ```bash
 npm run build
 ```
 
-## Phase 1 contents
-- Dark, mobile-first visual theme
-- Four-tab navigation: Home, Diary, Progress, Settings
-- Initial home dashboard and quick-add entry point
-- Placeholder states for future diary and analytics features
+## Data storage
 
-No workout data is stored yet. Database and workout logging arrive in later milestones.
+Workout records are stored in the browser under the localStorage key `liftlog_workouts`. Data is local to the browser and device. Clearing browser site data can remove it, so backup/export is a future feature.
+
+## Git workflow
+
+The project is intended to be merged into the existing `feature/workout-diary` branch. Keep the repository's `.git` directory when copying these files into an existing clone.
