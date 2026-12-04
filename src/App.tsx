@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity, CalendarDays, ChartNoAxesCombined, ChevronRight,
+  Activity, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight,
   CirclePlus, Dumbbell, House, Settings, TrendingUp,
 } from 'lucide-react';
 import Calendar from './components/calendar/Calendar';
+import ExerciseLibrary from './components/exercises/ExerciseLibrary';
 import WorkoutForm from './components/workout/WorkoutForm';
 import WorkoutList from './components/workout/WorkoutList';
 import type { Workout } from './types/workout';
+import { useCustomExercises } from './hooks/useCustomExercises';
 import { toDateKey } from './utils/date';
 import { loadWorkouts, saveWorkouts } from './utils/storage';
 
-type Tab = 'Home' | 'Diary' | 'Progress' | 'Settings';
+type Tab = 'Home' | 'Diary' | 'Exercises' | 'Progress' | 'Settings';
 
 const nav: { label: Tab; icon: typeof House }[] = [
   { label: 'Home', icon: House },
   { label: 'Diary', icon: CalendarDays },
+  { label: 'Exercises', icon: BookOpen },
   { label: 'Progress', icon: ChartNoAxesCombined },
   { label: 'Settings', icon: Settings },
 ];
@@ -28,6 +31,7 @@ function App() {
   const [editingWorkout, setEditingWorkout] = useState<Workout | undefined>();
   const [formOpen, setFormOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Workout | null>(null);
+  const { customExercises, addExercise, updateExercise, deleteExercise } = useCustomExercises();
 
   useEffect(() => {
     saveWorkouts(workouts);
@@ -153,6 +157,17 @@ function App() {
           />
         </>}
 
+        {tab === 'Exercises' && <>
+          <div className="eyebrow">YOUR MOVEMENT REFERENCE</div><h1>Exercise library</h1>
+          <p className="subtext">Browse exercises, check how to perform them, and add your own.</p>
+          <ExerciseLibrary
+            customExercises={customExercises}
+            onAddExercise={addExercise}
+            onUpdateExercise={updateExercise}
+            onDeleteExercise={deleteExercise}
+          />
+        </>}
+
         {tab === 'Progress' && <>
           <div className="eyebrow">YOUR TRAINING TRENDS</div><h1>Progress</h1><p className="subtext">Your exercise graphs and overall statistics.</p>
           <div className="placeholder-panel"><ChartNoAxesCombined size={30}/><h2>Progress analytics coming next</h2><p>Your workout diary is now collecting completed sessions. Exercise-level weight, reps, volume and personal-record trends can be added in a later version.</p></div>
@@ -161,7 +176,7 @@ function App() {
         {tab === 'Settings' && <>
           <div className="eyebrow">MAKE LIFTLOG YOURS</div><h1>Settings</h1><p className="subtext">Preferences and data management.</p>
           <div className="setting-row"><div><strong>Weight unit</strong><p>Default unit for your workout records</p></div><span className="pill">kg</span></div>
-          <div className="setting-row"><div><strong>Data storage</strong><p>Your workout diary is saved in this browser on this device.</p></div><span className="pill green-pill">Local-first</span></div>
+          <div className="setting-row"><div><strong>Data storage</strong><p>Your workout diary and custom exercises are saved in this browser on this device.</p></div><span className="pill green-pill">Local-first</span></div>
           <div className="setting-row"><div><strong>Backup and restore</strong><p>Workout export and restore can be added in a later version.</p></div><span className="pill">Coming later</span></div>
         </>}
       </section>
