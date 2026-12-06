@@ -116,23 +116,15 @@ export function createInitialTimerState(durationSeconds = 90): RestTimerState {
   };
 }
 
-export function loadTimerState(): RestTimerState {
-  const fallback = createInitialTimerState();
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(REST_TIMER_KEY);
-  } catch {
-    return fallback;
-  }
-  if (!raw) return fallback;
+export interface TimerRecoveryResult {
+  state: RestTimerState;
+  /** Original end timestamp if the timer was running and expired while closed. */
+  expiredAtIso: string | null;
+}
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-  if (!isRecord(parsed)) return fallback;
+export function recoverTimerStateWithExpiry(parsed: unknown, nowMs = Date.now()): TimerRecoveryResult {
+  const fallback = createInitialTimerState();
+  if (!isRecord(parsed)) return { state: fallback, expiredAtIso: null };
 
   const durationSeconds = typeof parsed.durationSeconds === 'number'
     ? clampDurationSeconds(parsed.durationSeconds)
@@ -154,17 +146,19 @@ export function loadTimerState(): RestTimerState {
   let resolvedStatus = validStatus;
   let resolvedRemaining = remainingMs;
   let resolvedEnd = endTimeMs;
+  let expiredAtIso: string | null = null;
 
   if (validStatus === 'running') {
     if (endTimeMs === null) {
       resolvedStatus = 'idle';
       resolvedRemaining = durationSeconds * 1000;
     } else {
-      const left = endTimeMs - Date.now();
+      const left = endTimeMs - nowMs;
       if (left <= 0) {
         resolvedStatus = 'completed';
         resolvedRemaining = 0;
         resolvedEnd = null;
+        expiredAtIso = new Date(endTimeMs).toISOString();
       } else {
         resolvedRemaining = left;
       }
@@ -172,16 +166,42 @@ export function loadTimerState(): RestTimerState {
   }
 
   return {
-    status: resolvedStatus,
-    durationSeconds,
-    remainingMs: resolvedRemaining,
-    endTimeMs: resolvedEnd,
-    autoStart: typeof parsed.autoStart === 'boolean' ? parsed.autoStart : true,
-    soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : fallback.soundEnabled,
-    vibrationEnabled: isVibrationSupported()
-      ? (typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : true)
-      : false,
+    state: {
+      status: resolvedStatus,
+      durationSeconds,
+      remainingMs: resolvedRemaining,
+      endTimeMs: resolvedEnd,
+      autoStart: typeof parsed.autoStart === 'boolean' ? parsed.autoStart : true,
+      soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : fallback.soundEnabled,
+      vibrationEnabled: isVibrationSupported()
+        ? (typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : true)
+        : false,
+    },
+    expiredAtIso,
   };
+}
+
+export function sanitizeTimerState(parsed: unknown, nowMs = Date.now()): RestTimerState {
+  return recoverTimerStateWithExpiry(parsed, nowMs).state;
+}
+
+export function loadTimerState(): RestTimerState {
+  const fallback = createInitialTimerState();
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(REST_TIMER_KEY);
+  } catch {
+    return fallback;
+  }
+  if (!raw) return fallback;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+  return sanitizeTimerState(parsed);
 }
 
 export function saveTimerState(state: RestTimerState): void {

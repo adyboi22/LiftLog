@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   BookOpen,
   Check,
   ChevronDown,
   Clock,
+  FileText,
   Flag,
   History,
   Minimize2,
@@ -29,6 +32,7 @@ import {
   getSessionStats,
   recordSetCompletionRest,
 } from '../../utils/sessionStorage';
+import { MAX_WEIGHT_KG } from '../../utils/storageHelpers';
 import ExercisePickerModal from '../exercises/ExercisePickerModal';
 import RestTimer from '../timer/RestTimer';
 
@@ -48,8 +52,11 @@ interface ActiveWorkoutProps {
   onTimerSelectDuration: (seconds: number, autoRun?: boolean) => void;
   onTimerUpdatePrefs: (changes: Partial<Pick<RestTimerState, 'autoStart' | 'soundEnabled' | 'vibrationEnabled'>>) => void;
   onMinimize: () => void;
-  onFinish: (notes: string) => void;
+  onFinish: (notes: string) => void | Promise<void>;
   onDiscard: () => void;
+  autosaveStatus?: 'saved' | 'saving' | 'error';
+  persistError?: string | null;
+  onRetrySave?: () => void;
 }
 
 interface SetRowProps {
@@ -73,25 +80,40 @@ function SetRow({
 }: SetRowProps) {
   const [weightText, setWeightText] = useState(set.weight !== null ? String(set.weight) : '');
   const [repsText, setRepsText] = useState(set.reps !== null ? String(set.reps) : '');
+  const [weightError, setWeightError] = useState<string | null>(null);
+  const [repsError, setRepsError] = useState<string | null>(null);
 
   useEffect(() => {
     setWeightText(set.weight !== null ? String(set.weight) : '');
+    setWeightError(null);
   }, [set.id, set.weight]);
 
   useEffect(() => {
     setRepsText(set.reps !== null ? String(set.reps) : '');
+    setRepsError(null);
   }, [set.id, set.reps]);
 
   function handleWeightChange(value: string) {
     setWeightText(value);
     const trimmed = value.trim();
     if (trimmed === '') {
+      setWeightError(null);
       onUpdate({ weight: null });
       return;
     }
     const parsed = Number(trimmed);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      onUpdate({ weight: Math.round(parsed * 100) / 100 });
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_WEIGHT_KG) {
+      setWeightError(`Weight must be 0–${MAX_WEIGHT_KG} kg`);
+      return;
+    }
+    setWeightError(null);
+    onUpdate({ weight: Math.round(parsed * 100) / 100 });
+  }
+
+  function handleWeightBlur() {
+    if (weightError) {
+      setWeightText(set.weight !== null ? String(set.weight) : '');
+      setWeightError(null);
     }
   }
 
@@ -99,19 +121,31 @@ function SetRow({
     setRepsText(value);
     const trimmed = value.trim();
     if (trimmed === '') {
+      setRepsError(null);
       onUpdate({ reps: null });
       return;
     }
     const parsed = Number(trimmed);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      onUpdate({ reps: Math.min(999, Math.round(parsed)) });
+    if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
+      setRepsError('Reps must be 0–999 whole numbers');
+      return;
+    }
+    setRepsError(null);
+    onUpdate({ reps: parsed });
+  }
+
+  function handleRepsBlur() {
+    if (repsError) {
+      setRepsText(set.reps !== null ? String(set.reps) : '');
+      setRepsError(null);
     }
   }
 
   const isWarmup = set.type === 'warmup';
+  const hasValidationError = Boolean(weightError || repsError);
 
   return (
-    <div className={`set-row-card ${isWarmup ? 'warmup' : 'normal'} ${set.completed ? 'completed' : ''}`}>
+    <div className={`set-row-card ${isWarmup ? 'warmup' : 'normal'} ${set.completed ? 'completed' : ''} ${hasValidationError ? 'has-error' : ''}`}>
       <div className="set-row">
         <button
           type="button"
@@ -124,21 +158,24 @@ function SetRow({
           <span className="set-badge-label">{isWarmup ? 'Warm-up' : 'Normal'}</span>
         </button>
 
-        <label className="set-input-wrap">
+        <label className={`set-input-wrap ${weightError ? 'invalid' : ''}`}>
           <span className="sr-only">Weight in kg for set {index + 1}</span>
           <input
             type="number"
             inputMode="decimal"
             step="0.5"
             min={0}
+            max={MAX_WEIGHT_KG}
             placeholder="kg"
             value={weightText}
+            aria-invalid={weightError ? true : undefined}
             onChange={(event) => handleWeightChange(event.target.value)}
+            onBlur={handleWeightBlur}
           />
           <span className="set-unit">kg</span>
         </label>
 
-        <label className="set-input-wrap">
+        <label className={`set-input-wrap ${repsError ? 'invalid' : ''}`}>
           <span className="sr-only">Reps for set {index + 1}</span>
           <input
             type="number"
@@ -147,7 +184,9 @@ function SetRow({
             max={999}
             placeholder="reps"
             value={repsText}
+            aria-invalid={repsError ? true : undefined}
             onChange={(event) => handleRepsChange(event.target.value)}
+            onBlur={handleRepsBlur}
           />
           <span className="set-unit">reps</span>
         </label>
@@ -155,6 +194,7 @@ function SetRow({
         <button
           type="button"
           className={`set-check-btn ${set.completed ? 'checked' : ''}`}
+          disabled={hasValidationError}
           onClick={onToggleComplete}
           aria-pressed={set.completed}
           aria-label={set.completed ? `Mark set ${index + 1} incomplete` : `Complete set ${index + 1}`}
@@ -172,6 +212,12 @@ function SetRow({
           <Trash2 size={15} />
         </button>
       </div>
+
+      {hasValidationError && (
+        <p className="set-row-error" role="alert">
+          {[weightError, repsError].filter(Boolean).join(' · ')} (unsaved; reverts to last valid value on blur)
+        </p>
+      )}
 
       {set.restDurationSeconds !== undefined && (
         <div className="set-rest-history">
@@ -200,15 +246,20 @@ export default function ActiveWorkout({
   onMinimize,
   onFinish,
   onDiscard,
+  autosaveStatus = 'saved',
+  persistError = null,
+  onRetrySave,
 }: ActiveWorkoutProps) {
   const [elapsedSeconds, setElapsedSeconds] = useState(() => {
     const started = Date.parse(active.startedAt);
     return Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : 0;
   });
   const [showInstructions, setShowInstructions] = useState(false);
+  const [showWorkoutNotes, setShowWorkoutNotes] = useState(false);
   const [pickerMode, setPickerMode] = useState<'closed' | 'substitute' | 'add'>('closed');
   const [removeExerciseConfirm, setRemoveExerciseConfirm] = useState(false);
   const [finishModalOpen, setFinishModalOpen] = useState(false);
+  const [savingFinish, setSavingFinish] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [finishNotes, setFinishNotes] = useState(active.notes);
 
@@ -425,6 +476,21 @@ export default function ActiveWorkout({
     setRemoveExerciseConfirm(false);
   }
 
+  function moveCurrentExercise(direction: -1 | 1) {
+    const targetIndex = safeIndex + direction;
+    if (targetIndex < 0 || targetIndex >= active.exercises.length) return;
+    onChangeActive((session) => {
+      const next = [...session.exercises];
+      const [moved] = next.splice(safeIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      return {
+        ...session,
+        exercises: next,
+        currentExerciseIndex: targetIndex,
+      };
+    });
+  }
+
   if (!currentExercise) return null;
 
   const currentCompletedSets = currentExercise.sets.filter((s) => s.completed).length;
@@ -453,6 +519,10 @@ export default function ActiveWorkout({
             <Clock size={12} /> {formatDuration(elapsedSeconds)}
             {' · '}
             {stats.completedSetsCount}/{stats.plannedSetsCount} sets
+            {' · '}
+            <span className={`autosave-badge ${autosaveStatus}`}>
+              {autosaveStatus === 'saving' ? 'Saving…' : autosaveStatus === 'error' ? 'Save error' : 'Saved'}
+            </span>
           </span>
         </div>
 
@@ -469,6 +539,17 @@ export default function ActiveWorkout({
       </header>
 
       <div className="active-workout-body">
+        {persistError && (
+          <div className="recovery-banner error" role="alert">
+            <span>{persistError}</span>
+            {onRetrySave && (
+              <button type="button" className="secondary-button retry-save-btn" onClick={onRetrySave}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="exercise-stepper-row">
           <div className="exercise-stepper" role="tablist" aria-label="Workout exercises">
             {active.exercises.map((ex, idx) => {
@@ -523,9 +604,33 @@ export default function ActiveWorkout({
         <section className={`active-exercise-card ${currentExercise.skipped ? 'is-skipped' : ''}`}>
           <div className="active-exercise-header">
             <div className="active-exercise-title-block">
-              <span className="eyebrow">
-                EXERCISE {safeIndex + 1} OF {active.exercises.length}
-              </span>
+              <div className="active-exercise-eyebrow-row">
+                <span className="eyebrow">
+                  EXERCISE {safeIndex + 1} OF {active.exercises.length}
+                </span>
+                <div className="active-reorder-controls" role="group" aria-label="Reorder exercise">
+                  <button
+                    type="button"
+                    className="mini-icon-btn"
+                    disabled={safeIndex === 0}
+                    onClick={() => moveCurrentExercise(-1)}
+                    aria-label="Move exercise earlier"
+                    title="Move exercise earlier"
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-icon-btn"
+                    disabled={safeIndex === active.exercises.length - 1}
+                    onClick={() => moveCurrentExercise(1)}
+                    aria-label="Move exercise later"
+                    title="Move exercise later"
+                  >
+                    <ArrowDown size={13} />
+                  </button>
+                </div>
+              </div>
               <h1>{displayName}</h1>
               <div className="exercise-tags">
                 {muscle && <span className="tag equipment">{muscle}</span>}
@@ -596,7 +701,34 @@ export default function ActiveWorkout({
             >
               <Trash2 size={14} /> Remove
             </button>
+            <button
+              type="button"
+              className={`tool-chip-btn ${active.notes.trim() ? 'has-note' : ''}`}
+              aria-expanded={showWorkoutNotes}
+              onClick={() => setShowWorkoutNotes((prev) => !prev)}
+            >
+              <FileText size={14} /> Workout notes
+            </button>
           </div>
+
+          {showWorkoutNotes && (
+            <label className="workout-notes-drawer">
+              <span className="exercise-notes-label">
+                <FileText size={13} /> Overall workout notes <span className="optional">(optional)</span>
+              </span>
+              <textarea
+                value={active.notes}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setFinishNotes(val);
+                  onChangeActive((session) => ({ ...session, notes: val }));
+                }}
+                placeholder="Overall session notes (energy, sleep, gym setup...)"
+                rows={2}
+                maxLength={500}
+              />
+            </label>
+          )}
 
           {showInstructions && liveLibraryExercise && (
             <div className="active-instructions-drawer">
@@ -824,12 +956,19 @@ export default function ActiveWorkout({
                   <button
                     type="button"
                     className="primary-button"
-                    onClick={() => {
-                      setFinishModalOpen(false);
-                      onFinish(finishNotes);
+                    disabled={savingFinish}
+                    onClick={async () => {
+                      if (savingFinish) return;
+                      setSavingFinish(true);
+                      try {
+                        await onFinish(finishNotes);
+                        setFinishModalOpen(false);
+                      } finally {
+                        setSavingFinish(false);
+                      }
                     }}
                   >
-                    <Check size={16} /> Save &amp; finish
+                    <Check size={16} /> {savingFinish ? 'Saving…' : 'Save & finish'}
                   </button>
                 </div>
                 <button

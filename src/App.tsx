@@ -1,46 +1,46 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   CalendarDays,
   ChartNoAxesCombined,
   ChevronRight,
   CirclePlus,
+  Database,
   Dumbbell,
   FileText,
   History,
   House,
   Layers,
   Play,
+  RefreshCw,
   Settings,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import Calendar from './components/calendar/Calendar';
 import ExerciseLibrary from './components/exercises/ExerciseLibrary';
 import RoutineList from './components/routines/RoutineList';
+import DataManagement from './components/settings/DataManagement';
 import ActiveWorkout from './components/workout/ActiveWorkout';
 import WorkoutForm from './components/workout/WorkoutForm';
 import WorkoutList from './components/workout/WorkoutList';
 import WorkoutSummary from './components/workout/WorkoutSummary';
 import { BUILT_IN_EXERCISES } from './data/exercises';
-import { useCustomExercises } from './hooks/useCustomExercises';
+import { useLiftLogStore } from './hooks/useLiftLogStore';
 import { useRestTimer } from './hooks/useRestTimer';
-import { useRoutines } from './hooks/useRoutines';
-import { useSessions } from './hooks/useSessions';
 import type { Exercise } from './types/exercise';
 import type { Routine } from './types/routine';
 import type { WorkoutSession } from './types/session';
 import type { Workout, WorkoutType } from './types/workout';
 import { toDateKey } from './utils/date';
-import { formatCountdown } from './utils/restTimer';
+import { type RestTimerState, formatCountdown } from './utils/restTimer';
 import {
   closePendingRestOnSession,
   createActiveWorkoutFromRoutine,
   createActiveWorkoutFromSession,
-  finalizeActiveWorkout,
-  syncCompletedSessionToWorkouts,
 } from './utils/sessionStorage';
-import { loadWorkouts, saveWorkouts } from './utils/storage';
 
 type Tab = 'Home' | 'Diary' | 'Routines' | 'Exercises' | 'Progress' | 'Settings';
 
@@ -53,36 +53,67 @@ const nav: { label: Tab; icon: typeof House }[] = [
   { label: 'Settings', icon: Settings },
 ];
 
+type PendingStart =
+  | { kind: 'routine'; routine: Routine }
+  | { kind: 'session'; session: WorkoutSession; linkedWorkoutId?: string | null; workoutType?: WorkoutType };
+
 function App() {
   const todayKey = toDateKey(new Date());
   const [tab, setTab] = useState<Tab>('Home');
-  const [workouts, setWorkouts] = useState<Workout[]>(() => loadWorkouts());
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [monthDate, setMonthDate] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [editingWorkout, setEditingWorkout] = useState<Workout | undefined>();
   const [formOpen, setFormOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Workout | null>(null);
 
-  const { customExercises, addExercise, updateExercise, deleteExercise } = useCustomExercises();
-  const { routines, addRoutine, updateRoutine, deleteRoutine, duplicateRoutine } = useRoutines();
-  const { sessions, activeWorkout, setActiveWorkout, addCompletedSession, discardActiveWorkout } = useSessions();
-  const restTimer = useRestTimer((completedAtIso) => {
-    setActiveWorkout((current) =>
-      current ? closePendingRestOnSession(current, completedAtIso, 0) : current,
-    );
+  const hydrateTimerRef = useRef<(timer: RestTimerState) => void>(() => {});
+  const store = useLiftLogStore((loadedTimer) => {
+    hydrateTimerRef.current(loadedTimer);
   });
 
-  type PendingStart =
-    | { kind: 'routine'; routine: Routine }
-    | { kind: 'session'; session: WorkoutSession; linkedWorkoutId?: string | null; workoutType?: WorkoutType };
+  const restTimer = useRestTimer({
+    onNaturalComplete: (completedAtIso) => {
+      store.setActiveWorkout((current) =>
+        current ? closePendingRestOnSession(current, completedAtIso, 0) : current,
+      );
+    },
+    onPersist: store.persistRestTimer,
+  });
+  hydrateTimerRef.current = restTimer.hydrateTimer;
 
-  const [activeWorkoutOpen, setActiveWorkoutOpen] = useState<boolean>(() => Boolean(activeWorkout));
+  const {
+    workouts,
+    setWorkouts,
+    createWorkoutRecordId,
+    customExercises,
+    addExercise,
+    updateExercise,
+    deleteExercise,
+    routines,
+    addRoutine,
+    updateRoutine,
+    deleteRoutine,
+    duplicateRoutine,
+    sessions,
+    activeWorkout,
+    setActiveWorkout,
+    finishActiveWorkout: finishWorkoutAtomically,
+    discardActiveWorkout,
+    dismissRecoveryNotice,
+  } = store;
+
+  const [activeWorkoutOpen, setActiveWorkoutOpen] = useState(false);
+  const didAutoOpenRef = useRef(false);
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null);
   const [summarySession, setSummarySession] = useState<WorkoutSession | null>(null);
 
   useEffect(() => {
-    saveWorkouts(workouts);
-  }, [workouts]);
+    if (!store.hydrated || didAutoOpenRef.current) return;
+    didAutoOpenRef.current = true;
+    if (activeWorkout) {
+      setActiveWorkoutOpen(true);
+    }
+  }, [store.hydrated, activeWorkout]);
 
   const allExercises = useMemo<Exercise[]>(
     () => [...BUILT_IN_EXERCISES, ...customExercises],
@@ -132,7 +163,7 @@ function App() {
     } else {
       const newWorkout: Workout = {
         ...data,
-        id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        id: createWorkoutRecordId(),
         createdAt: now,
         updatedAt: now,
       };
@@ -159,6 +190,7 @@ function App() {
   function launchRoutine(routine: Routine) {
     if (routine.exercises.length === 0) return;
     const session = createActiveWorkoutFromRoutine(routine);
+    dismissRecoveryNotice();
     restTimer.reset();
     setActiveWorkout(session);
     setActiveWorkoutOpen(true);
@@ -171,6 +203,7 @@ function App() {
   ) {
     if (previous.exercises.length === 0) return;
     const session = createActiveWorkoutFromSession(previous, options);
+    dismissRecoveryNotice();
     restTimer.reset();
     setActiveWorkout(session);
     setActiveWorkoutOpen(true);
@@ -203,13 +236,9 @@ function App() {
     launchFromSession(previous, options);
   }
 
-  function finishActiveWorkout(notes: string) {
-    if (!activeWorkout) return;
-    const completed = finalizeActiveWorkout({ ...activeWorkout, notes });
-    addCompletedSession(completed);
-    setWorkouts((current) => syncCompletedSessionToWorkouts(current, completed, activeWorkout.linkedWorkoutId));
-    discardActiveWorkout();
-    restTimer.skip();
+  async function handleFinishActiveWorkout(notes: string) {
+    const completed = await finishWorkoutAtomically(notes);
+    if (!completed) return;
     setActiveWorkoutOpen(false);
     setSummarySession(completed);
     setSelectedDate(completed.date);
@@ -228,6 +257,18 @@ function App() {
     if (found) setSummarySession(found);
   }
 
+  if (!store.hydrated) {
+    return (
+      <main className="app-shell db-loading-shell">
+        <div className="db-loading-card">
+          <span className="brand-mark"><Dumbbell size={20} /></span>
+          <strong>Opening LiftLog database…</strong>
+          <p>Loading your local workouts, routines, and exercise library.</p>
+        </div>
+      </main>
+    );
+  }
+
   if (activeWorkout && activeWorkoutOpen) {
     return (
       <main className="app-shell">
@@ -237,6 +278,9 @@ function App() {
           sessions={sessions}
           timer={restTimer.timer}
           remainingMs={restTimer.remainingMs}
+          autosaveStatus={store.autosaveStatus}
+          persistError={store.persistError}
+          onRetrySave={() => void store.retryPendingWrites()}
           onChangeActive={(updater) =>
             setActiveWorkout((current) => (current ? updater(current) : current))
           }
@@ -261,7 +305,7 @@ function App() {
           onTimerSelectDuration={restTimer.selectDuration}
           onTimerUpdatePrefs={restTimer.updatePrefs}
           onMinimize={() => setActiveWorkoutOpen(false)}
-          onFinish={finishActiveWorkout}
+          onFinish={handleFinishActiveWorkout}
           onDiscard={discardCurrentWorkout}
         />
       </main>
@@ -276,6 +320,49 @@ function App() {
       </header>
 
       <section className="page-content">
+        {store.loadError && (
+          <div className="recovery-banner error" role="alert">
+            <div className="recovery-banner-copy">
+              <AlertTriangle size={15} />
+              <span>{store.loadError}</span>
+            </div>
+          </div>
+        )}
+
+        {store.persistError && (
+          <div className="recovery-banner error" role="alert">
+            <div className="recovery-banner-copy">
+              <AlertTriangle size={15} />
+              <span>{store.persistError}</span>
+            </div>
+            <button
+              type="button"
+              className="secondary-button retry-save-btn"
+              disabled={store.retryingSave}
+              onClick={() => void store.retryPendingWrites()}
+            >
+              <RefreshCw size={12} /> {store.retryingSave ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+
+        {store.recoveryNotice && (
+          <div className="recovery-banner" role="status">
+            <div className="recovery-banner-copy">
+              <Database size={15} />
+              <span>{store.recoveryNotice}</span>
+            </div>
+            <button
+              type="button"
+              className="mini-icon-btn"
+              aria-label="Dismiss notice"
+              onClick={dismissRecoveryNotice}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         {tab === 'Home' && <>
           <div className="eyebrow">YOUR PERSONAL WORKOUT ENGINE</div>
           <h1>Stay consistent.<br /><span className="muted-heading">See your progress.</span></h1>
@@ -287,7 +374,7 @@ function App() {
               <h2>{activeWorkout ? activeWorkout.routineName : 'Start a workout'}</h2>
               <p>
                 {activeWorkout
-                  ? 'Your active workout is saved and ready to resume right where you left off.'
+                  ? 'Your active workout is autosaved in IndexedDB and ready to resume right where you left off.'
                   : 'Launch a custom routine with live set tracking and rest timer, or log directly to your diary.'}
               </p>
               <div className="hero-actions">
@@ -453,16 +540,31 @@ function App() {
             <p>
               Your workout diary and session engine have recorded {sessions.length}{' '}
               detailed {sessions.length === 1 ? 'session' : 'sessions'} and {completedCount} completed diary workouts.
-              Exercise-level weight, reps, volume and personal-record trends can be added in a later version.
+              Exercise-level weight, reps, volume and personal-record trends will be added in Phase 8.
             </p>
           </div>
         </>}
 
         {tab === 'Settings' && <>
-          <div className="eyebrow">MAKE LIFTLOG YOURS</div><h1>Settings</h1><p className="subtext">Preferences and data management.</p>
+          <div className="eyebrow">MAKE LIFTLOG YOURS</div><h1>Settings</h1><p className="subtext">Preferences, local database, and JSON backup management.</p>
           <div className="setting-row"><div><strong>Weight unit</strong><p>Default unit for your workout records</p></div><span className="pill">kg</span></div>
-          <div className="setting-row"><div><strong>Data storage</strong><p>Your workout diary, custom exercises, routines, and workout sessions are saved locally in this browser on this device.</p></div><span className="pill green-pill">Local-first</span></div>
-          <div className="setting-row"><div><strong>Backup and restore</strong><p>Workout export and restore can be added in a later version.</p></div><span className="pill">Coming later</span></div>
+          <div className="setting-row"><div><strong>Data storage</strong><p>All workouts, custom exercises, routines, sessions, and active workouts are persisted in local IndexedDB via Dexie.js.</p></div><span className="pill green-pill">IndexedDB</span></div>
+
+          <div className="section-heading"><h2>Backup &amp; data safety</h2><span className="muted small">Offline JSON export &amp; restore</span></div>
+          <DataManagement
+            counts={{
+              workouts: workouts.length,
+              customExercises: customExercises.length,
+              routines: routines.length,
+              sessions: sessions.length,
+              hasActiveWorkout: Boolean(activeWorkout),
+            }}
+            migrationReport={store.migrationReport}
+            autosaveStatus={store.autosaveStatus}
+            onExportBackup={store.exportBackup}
+            onRestoreBackup={store.restoreBackup}
+            onRerunMigration={store.rerunMigration}
+          />
         </>}
       </section>
 

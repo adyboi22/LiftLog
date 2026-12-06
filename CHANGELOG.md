@@ -1,5 +1,39 @@
 # Changelog
 
+## Version 7.1.0 – Audit-Driven Bug Fixes & Reliability Release
+
+### Fixed
+- **Autosave Error Masking (`src/hooks/useLiftLogStore.ts`, `src/App.tsx`, `src/components/workout/ActiveWorkout.tsx`)**: tracked persistence errors per data slice (`failedSlicesRef`) so unrelated succeeding writes never clear an earlier failure; added a global save-error banner with `Retry` across all tabs and inside `ActiveWorkout`
+- **Serialized Backup, Restore & Migration (`src/db/dbQueue.ts`, `src/db/backup.ts`, `src/db/migration.ts`, `src/db/repositories.ts`)**: introduced a shared per-database serialized queue (`runDbTask`) so export flushes pending writes first, restore cannot be overwritten by older queued writes, and forced migration is serialized with normal writes; added `mutationEpochRef` protection in React state
+- **Atomic Workout Completion (`src/db/repositories.ts`, `src/hooks/useLiftLogStore.ts`, `src/App.tsx`)**: combined saving the completed session, updating/creating the diary workout, deleting `activeWorkouts/'current'`, and clearing `rest_timer` inside one Dexie `rw` transaction (`completeWorkoutAtomically`) with duplicate-completion guard and rollback safety
+- **Expired Rest Timer Recovery (`src/utils/restTimer.ts`, `src/db/repositories.ts`, `src/db/migration.ts`)**: added `recoverTimerStateWithExpiry` so timers that expire while the app is closed settle `pendingRest` at the original `endTimeMs` instead of the later reload timestamp
+- **Migration Deterministic IDs & Unavailable LocalStorage (`src/utils/storageHelpers.ts`, `src/db/migration.ts`)**: added deterministic FNV-1a IDs (`createDeterministicId` + `canonicalJson`) for ID-less and duplicate-ID legacy records; prevented marking migration complete when LocalStorage is unavailable or throws `SecurityError`
+- **Workout Input Validation & React StrictMode (`src/components/workout/ActiveWorkout.tsx`, `src/hooks/useLiftLogStore.ts`)**: validated negative/out-of-range weights (`0–2000 kg`) and non-integer/out-of-range reps (`0–999`) with inline alerts, disabled set completion while invalid, and reverted invalid text on blur; moved all DB persistence side effects out of React state updater callbacks using synchronous refs
+- **Calendar Date Validation (`src/utils/storageHelpers.ts`, `src/utils/storage.ts`, `src/components/workout/WorkoutForm.tsx`)**: added `isValidDateKey` with `Date.UTC` round-trip checking to reject impossible dates (`2026-02-30`, `2026-99-99`)
+- **Previous Routine Subset-Matching Bug (`src/utils/sessionStorage.ts`)**: changed `findLastSessionForRoutine` exercise fallback to require an exact exercise-set match rather than a subset match
+- **Database Diff Efficiency (`src/db/repositories.ts`)**: replaced full-table `clear()` + `bulkPut()` with transactional `applyCollectionDiffInTx` (deletes only removed keys and writes only new/changed rows)
+- **Mobile UI & Stale Recovery Banner (`src/styles.css`, `src/hooks/useLiftLogStore.ts`)**: converted `.set-input-wrap` to flex layout so `kg`/`reps` units never overlap inputs; allowed `.rest-timer-main` controls to wrap cleanly without overlapping status text; aligned `.routine-targets-grid` inputs; fixed `.picker-modal .chip-row` margins and page overflow; cleared `recoveryNotice` on finish, discard, new start, and replace restore
+
+### Added
+- **React ErrorBoundary (`src/components/common/ErrorBoundary.tsx`, `src/main.tsx`)**: catches unexpected rendering errors and displays a recovery fallback screen without wiping IndexedDB data
+- **Automated Vitest Suite (`vitest.config.ts`, `tests/*.test.ts(x)`)**: added `npm test` covering date validation, routine matching, migration, unavailable LS, expired timer recovery, atomic completion + rollback, queued export/restore, StrictMode writes, autosave error masking/retry, input validation, and ErrorBoundary
+
+## Version 7.0.0 – Local Database & Data Safety (Phases 4–7 Complete)
+
+### Added
+- **IndexedDB with Dexie.js (`src/db/liftlogDb.ts`)**: structured local database (`liftlog_db`, schema version 1) with `workouts`, `customExercises`, `routines`, `sessions`, `activeWorkouts`, and `appState` tables
+- **Safe LocalStorage Migration (`src/db/migration.ts`)**: idempotent migration of `liftlog_workouts`, `liftlog_custom_exercises`, `liftlog_routines`, `liftlog_sessions`, `liftlog_active_workout`, `liftlog_rest_timer` (plus diagnostic detection of `*_backup` keys); preserves existing LocalStorage data, prevents duplicate imports, handles malformed/partial data gracefully, and surfaces migration/recovery status banners
+- **Serialized Autosave & Recovery (`src/db/repositories.ts`, `src/hooks/useLiftLogStore.ts`)**: queued atomic IndexedDB writes with live `Saved` / `Saving…` / `Save error` indicator and automatic reload recovery for unfinished active workouts and rest timers
+- **JSON Export & Import / Backup & Restore (`src/db/backup.ts`, `src/components/settings/DataManagement.tsx`)**: downloadable versioned `.json` backups (`formatVersion: 1`), strict schema/entry validation prior to restore, restore preview panel, **Merge** (duplicate-safe) and **Replace** restore modes with confirmation, plus manual `Re-check LocalStorage` action
+- **Phase 4 Completion in Active Workout**: mid-workout exercise reordering (`Move exercise earlier` / `Move exercise later`) and inline collapsible `Workout notes` editor alongside per-exercise notes
+- **Phase 5 Enhancement**: `findLastSessionForRoutine` now falls back to finding the most recent completed workout containing the same set of exercises when no routine ID/name match exists
+
+### Changed
+- `src/App.tsx`: hydrated from `useLiftLogStore` backed by IndexedDB, wired migration/recovery banners, `autosaveStatus`, and Settings `DataManagement`
+- `src/hooks/useRestTimer.ts`: accepts `hydrateTimer` and `onPersist` for IndexedDB `appState` persistence (`rest_timer`)
+- `src/utils/storage.ts`, `exerciseStorage.ts`, `routineStorage.ts`, `sessionStorage.ts`, `restTimer.ts`: exported unified sanitizers (`sanitizeWorkout`, `sanitizeExercise`, `sanitizeRoutine`, `sanitizeCompletedSession`, `sanitizeActiveWorkout`, `sanitizeTimerState`) shared across LocalStorage, Dexie migration, and JSON backup validation
+- `src/styles.css`, `package.json`, `README.md`, `PROJECT_HANDOVER.md`: updated to version 7.0.0; added `dexie` (dependency) and `fake-indexeddb` (devDependency)
+
 ## Version 4.1.0 – Workout Engine Completion
 
 ### Added

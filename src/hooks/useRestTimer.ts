@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type RestTimerState,
   computeRemainingMs,
-  loadTimerState,
+  createInitialTimerState,
   pauseRestTimer,
   resetRestTimer,
   resumeRestTimer,
-  saveTimerState,
   setRestDuration,
   skipRestTimer,
   startRestTimer,
@@ -14,16 +13,36 @@ import {
   unlockAudioContext,
 } from '../utils/restTimer';
 
-export function useRestTimer(onNaturalComplete?: (completedAtIso: string) => void) {
-  const [timer, setTimer] = useState<RestTimerState>(() => loadTimerState());
+export function useRestTimer(options?: {
+  onNaturalComplete?: (completedAtIso: string) => void;
+  onPersist?: (state: RestTimerState) => void;
+}) {
+  const [timer, setTimer] = useState<RestTimerState>(() => createInitialTimerState());
   const [remainingMs, setRemainingMs] = useState<number>(() => computeRemainingMs(timer));
   const timerRef = useRef(timer);
   timerRef.current = timer;
-  const onNaturalCompleteRef = useRef(onNaturalComplete);
-  onNaturalCompleteRef.current = onNaturalComplete;
+
+  const onNaturalCompleteRef = useRef(options?.onNaturalComplete);
+  onNaturalCompleteRef.current = options?.onNaturalComplete;
+  const onPersistRef = useRef(options?.onPersist);
+  onPersistRef.current = options?.onPersist;
+
+  const updateAndPersist = useCallback((updater: (current: RestTimerState) => RestTimerState) => {
+    setTimer((current) => {
+      const next = updater(current);
+      if (next !== current) {
+        onPersistRef.current?.(next);
+      }
+      return next;
+    });
+  }, []);
+
+  const hydrateTimer = useCallback((loaded: RestTimerState) => {
+    setTimer(loaded);
+    setRemainingMs(computeRemainingMs(loaded));
+  }, []);
 
   useEffect(() => {
-    saveTimerState(timer);
     setRemainingMs(computeRemainingMs(timer));
   }, [timer]);
 
@@ -40,7 +59,7 @@ export function useRestTimer(onNaturalComplete?: (completedAtIso: string) => voi
           ? new Date(current.endTimeMs).toISOString()
           : new Date().toISOString();
         triggerTimerAlert(current.soundEnabled, current.vibrationEnabled);
-        setTimer((prev) => (prev.status === 'running'
+        updateAndPersist((prev) => (prev.status === 'running'
           ? { ...prev, status: 'completed', remainingMs: 0, endTimeMs: null }
           : prev));
         onNaturalCompleteRef.current?.(endIso);
@@ -60,51 +79,52 @@ export function useRestTimer(onNaturalComplete?: (completedAtIso: string) => voi
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', tick);
     };
-  }, [timer.status, timer.endTimeMs]);
+  }, [timer.status, timer.endTimeMs, updateAndPersist]);
 
   const start = useCallback((seconds?: number) => {
     unlockAudioContext();
-    setTimer((current) => startRestTimer(current, seconds));
-  }, []);
+    updateAndPersist((current) => startRestTimer(current, seconds));
+  }, [updateAndPersist]);
 
   const triggerAutoStart = useCallback(() => {
     unlockAudioContext();
-    setTimer((current) => (current.autoStart ? startRestTimer(current) : current));
-  }, []);
+    updateAndPersist((current) => (current.autoStart ? startRestTimer(current) : current));
+  }, [updateAndPersist]);
 
   const pause = useCallback(() => {
-    setTimer((current) => pauseRestTimer(current));
-  }, []);
+    updateAndPersist((current) => pauseRestTimer(current));
+  }, [updateAndPersist]);
 
   const resume = useCallback(() => {
     unlockAudioContext();
-    setTimer((current) => resumeRestTimer(current));
-  }, []);
+    updateAndPersist((current) => resumeRestTimer(current));
+  }, [updateAndPersist]);
 
   const skip = useCallback(() => {
-    setTimer((current) => skipRestTimer(current));
-  }, []);
+    updateAndPersist((current) => skipRestTimer(current));
+  }, [updateAndPersist]);
 
   const reset = useCallback(() => {
-    setTimer((current) => resetRestTimer(current));
-  }, []);
+    updateAndPersist((current) => resetRestTimer(current));
+  }, [updateAndPersist]);
 
   const selectDuration = useCallback((seconds: number, autoRun = false) => {
     if (autoRun) unlockAudioContext();
-    setTimer((current) => setRestDuration(current, seconds, autoRun));
-  }, []);
+    updateAndPersist((current) => setRestDuration(current, seconds, autoRun));
+  }, [updateAndPersist]);
 
   const updatePrefs = useCallback(
     (changes: Partial<Pick<RestTimerState, 'autoStart' | 'soundEnabled' | 'vibrationEnabled'>>) => {
       if (changes.soundEnabled) unlockAudioContext();
-      setTimer((current) => ({ ...current, ...changes }));
+      updateAndPersist((current) => ({ ...current, ...changes }));
     },
-    [],
+    [updateAndPersist],
   );
 
   return {
     timer,
     remainingMs,
+    hydrateTimer,
     start,
     triggerAutoStart,
     pause,

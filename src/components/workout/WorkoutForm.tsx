@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Workout, WorkoutStatus, WorkoutType } from '../../types/workout';
+import { isValidDateKey } from '../../utils/storageHelpers';
 
 interface WorkoutFormProps {
   date: string;
@@ -26,6 +27,7 @@ export default function WorkoutForm({ date, workout, onSave, onClose }: WorkoutF
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!isValidDateKey(workoutDate)) return;
     if (type === 'Custom' && !customName.trim()) return;
     onSave({
       date: workoutDate,

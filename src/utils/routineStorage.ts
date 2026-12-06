@@ -46,7 +46,7 @@ function sanitizeRoutineExercise(raw: unknown): RoutineExercise | null {
   };
 }
 
-function sanitizeRoutine(raw: unknown, now: string): Routine | null {
+export function sanitizeRoutine(raw: unknown, now: string): Routine | null {
   if (!isRecord(raw)) return null;
   const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, ROUTINE_LIMITS.name) : '';
   if (!name) return null;

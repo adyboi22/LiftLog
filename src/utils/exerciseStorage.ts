@@ -32,7 +32,7 @@ function validDate(value: unknown, fallback: string): string {
 }
 
 /** Returns a clean custom exercise, or null if the stored entry cannot be used. */
-function sanitizeExercise(raw: unknown, now: string): CustomExercise | null {
+export function sanitizeExercise(raw: unknown, now: string): CustomExercise | null {
   if (!isRecord(raw)) return null;
 
   const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, LIMITS.name) : '';

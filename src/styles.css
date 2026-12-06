@@ -424,3 +424,168 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -0.4px; }
 @media (pointer: coarse) {
   .exercise-notes-field textarea { font-size: 16px; }
 }
+
+
+/* ------------------------------------------------------------------ V7: IndexedDB, Migration, Active Reordering & Backup UI */
+.db-loading-shell { display: grid; place-items: center; padding: 24px; }
+.db-loading-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 26px 22px; border: 1px solid #2d3528; border-radius: 18px; background: #171c15; max-width: 340px; }
+.db-loading-card strong { font-size: 15px; color: #f2f4ef; }
+.db-loading-card p { margin: 0; color: #8c9584; font-size: 12px; line-height: 1.5; }
+
+.recovery-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid #48632d; border-radius: 13px; background: #1a2415; color: #d5f49e; font-size: 12px; line-height: 1.4; }
+.recovery-banner.error { border-color: #6b3b34; background: #2c1815; color: #ffc4b8; }
+.recovery-banner-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.recovery-banner-copy svg { flex: 0 0 auto; color: #b8ed62; }
+
+.autosave-badge { font-weight: 700; color: #9eb787; }
+.autosave-badge.saving { color: #f0cb88; }
+.autosave-badge.error { color: #ffb4a6; }
+
+.active-exercise-eyebrow-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.active-reorder-controls { display: inline-flex; align-items: center; gap: 4px; }
+.tool-chip-btn.has-note { border-color: #5b7838; color: #d1f497; }
+.workout-notes-drawer { display: flex; flex-direction: column; gap: 6px; padding: 11px; border-radius: 12px; border: 1px solid #2b3326; background: #121610; }
+.workout-notes-drawer textarea { width: 100%; border: 1px solid #323a2d; border-radius: 10px; padding: 9px 11px; background: #0e110c; color: #f1f4ed; font-size: 12px; resize: vertical; min-height: 54px; }
+
+.data-management-stack { display: flex; flex-direction: column; gap: 11px; }
+.db-status-card, .backup-card { padding: 15px; border: 1px solid #2b3028; border-radius: 15px; background: #171b15; display: flex; flex-direction: column; gap: 12px; }
+.db-status-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.db-status-title { display: inline-flex; align-items: center; gap: 7px; color: #f1f4ed; font-size: 13px; }
+.db-status-title svg { color: #b8ed62; }
+.warn-pill { color: #f0cb88; background: #41331d; }
+
+.db-counts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.db-counts-grid > div { padding: 9px 8px; border-radius: 11px; background: #121610; border: 1px solid #262c22; display: flex; flex-direction: column; gap: 2px; text-align: center; }
+.db-counts-grid strong { font-size: 16px; color: #f2f4ef; font-variant-numeric: tabular-nums; }
+.db-counts-grid span { font-size: 9.5px; color: #8c9584; }
+.db-active-note { margin: 0; color: #b8ed62; font-size: 11px; font-weight: 600; }
+
+.migration-summary-box { border-top: 1px solid #262b23; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.migration-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: #96a08e; font-size: 11px; }
+.migration-warnings { margin: 0; padding-left: 16px; color: #f0cb88; font-size: 11px; display: flex; flex-direction: column; gap: 3px; }
+
+.backup-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.backup-card-head > div { flex: 1; min-width: 200px; }
+.backup-card-head strong { font-size: 13px; color: #f1f4ed; }
+.backup-card-head p { margin: 4px 0 0; color: #92998c; font-size: 11px; line-height: 1.5; }
+
+.restore-preview-panel { border-top: 1px solid #2c3328; padding-top: 13px; display: flex; flex-direction: column; gap: 11px; }
+.restore-preview-panel h3 { margin: 0; font-size: 15px; color: #f1f4ed; overflow-wrap: anywhere; }
+.restore-meta { margin: -5px 0 0; color: #8c9584; font-size: 11px; }
+.restore-mode-group { display: flex; flex-direction: column; gap: 8px; }
+.restore-mode-option { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid #2e362a; border-radius: 12px; background: #121610; cursor: pointer; }
+.restore-mode-option.selected { border-color: #b8ed62; background: #192214; }
+.restore-mode-option.danger.selected { border-color: #9e564a; background: #261815; }
+.restore-mode-option input { margin-top: 3px; accent-color: #b8ed62; }
+.restore-mode-option > div { display: flex; flex-direction: column; gap: 3px; }
+.restore-mode-option strong { font-size: 12px; color: #f1f4ed; }
+.restore-mode-option span { font-size: 11px; color: #959e8d; line-height: 1.45; }
+
+.db-feedback { display: flex; align-items: center; gap: 8px; margin: 0; padding: 11px 13px; border-radius: 12px; font-size: 12px; line-height: 1.45; }
+.db-feedback.success { border: 1px solid #48632d; background: #1a2415; color: #d5f49e; }
+.db-feedback.error { border: 1px solid #6b3b34; background: #2c1815; color: #ffc4b8; }
+
+@media (max-width: 440px) {
+  .db-counts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (pointer: coarse) {
+  .workout-notes-drawer textarea { font-size: 16px; }
+}
+
+
+/* ------------------------------------------------------------------ V7.1: ErrorBoundary, Input Validation & Mobile Layout Fixes */
+:root { --page-pad: 22px; }
+.app-shell { overflow-x: clip; }
+.workout-form { min-width: 0; overflow-x: hidden; }
+.exercise-filters { min-width: 0; max-width: 100%; }
+.picker-modal .chip-row { margin: 0; padding: 2px 0 7px; }
+
+.routine-targets-grid { align-items: end; }
+.target-field { justify-content: space-between; min-height: 100%; }
+
+.rest-timer-main { flex-wrap: wrap; }
+.rest-timer-readout { flex: 1 1 108px; min-width: 108px; }
+.rest-timer-controls { flex: 0 1 auto; }
+
+.set-input-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #323a2d;
+  border-radius: 10px;
+  padding-right: 7px;
+  background: #0e110c;
+}
+.set-input-wrap:focus-within { outline: 2px solid #b8ed62; outline-offset: 2px; }
+.set-input-wrap.invalid { border-color: #b4584c; background: #1e1210; }
+.set-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px 0 0 10px;
+  padding: 6px 3px 6px 6px;
+  background: transparent;
+  color: #f2f4ef;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.set-input-wrap input:focus-visible { outline: none; }
+.set-unit {
+  position: static;
+  flex: 0 0 auto;
+  margin-left: 2px;
+  color: #7d8676;
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+.set-row-card.has-error { border-color: #8f483e; }
+.set-row-error { margin: 2px 4px 0; color: #ffb4a6; font-size: 10.5px; font-weight: 600; line-height: 1.35; }
+.set-check-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.retry-save-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 11px; }
+
+.error-boundary-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 24px 20px;
+  border: 1px solid #59352f;
+  border-radius: 18px;
+  background: #171b15;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.error-boundary-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #3b201c;
+  color: #ffb4a6;
+}
+.error-boundary-card h1 { font-size: 24px; margin: 2px 0; }
+.error-boundary-card p { margin: 0; color: #a7b09d; font-size: 12px; line-height: 1.55; }
+.error-boundary-detail { padding: 8px 10px; border-radius: 9px; background: #10140f; color: #ffb4a6 !important; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px !important; overflow-wrap: anywhere; }
+
+@media (max-width: 440px) {
+  .rest-timer-controls { width: 100%; justify-content: flex-start; }
+}
+@media (max-width: 390px) {
+  :root { --page-pad: 15px; }
+  .sets-header, .set-row-card .set-row { grid-template-columns: 52px 1fr 1fr 40px 28px; gap: 4px; }
+  .set-input-wrap { padding-right: 5px; }
+  .set-input-wrap input { padding: 6px 2px 6px 4px; }
+  .set-unit { font-size: 9px; }
+}
+@media (pointer: coarse) {
+  .set-input-wrap input { font-size: 16px; }
+}

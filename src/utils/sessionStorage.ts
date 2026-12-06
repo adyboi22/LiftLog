@@ -161,7 +161,7 @@ function sanitizePendingRest(raw: unknown): PendingRestRecord | null {
   };
 }
 
-function sanitizeCompletedSession(raw: unknown, now: string): WorkoutSession | null {
+export function sanitizeCompletedSession(raw: unknown, now: string): WorkoutSession | null {
   if (!isRecord(raw)) return null;
   const routineName = typeof raw.routineName === 'string' ? raw.routineName.trim() : '';
   if (!routineName) return null;
@@ -194,6 +194,35 @@ export function saveSessions(sessions: WorkoutSession[]): boolean {
   return saveJson(SESSIONS_KEY, sessions);
 }
 
+export function sanitizeActiveWorkout(raw: unknown): ActiveWorkoutSession | null {
+  if (!isRecord(raw)) return null;
+
+  const routineName = typeof raw.routineName === 'string' ? raw.routineName.trim() : '';
+  const exercises = sanitizeExerciseList(raw.exercises);
+  if (!routineName || exercises.length === 0) return null;
+
+  const now = new Date().toISOString();
+  const startedAt = validIsoDate(raw.startedAt, now);
+  const rawIndex = typeof raw.currentExerciseIndex === 'number' && Number.isFinite(raw.currentExerciseIndex)
+    ? Math.floor(raw.currentExerciseIndex)
+    : 0;
+  const currentExerciseIndex = Math.max(0, Math.min(exercises.length - 1, rawIndex));
+
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createSessionId(),
+    routineId: typeof raw.routineId === 'string' && raw.routineId.trim() ? raw.routineId.trim() : null,
+    routineName,
+    workoutType: isWorkoutType(raw.workoutType) ? raw.workoutType : inferWorkoutType(routineName),
+    date: validDateKey(raw.date, toDateKey(new Date(startedAt))),
+    startedAt,
+    currentExerciseIndex,
+    exercises,
+    notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 500) : '',
+    linkedWorkoutId: typeof raw.linkedWorkoutId === 'string' ? raw.linkedWorkoutId : null,
+    pendingRest: sanitizePendingRest(raw.pendingRest),
+  };
+}
+
 export function loadActiveWorkout(): ActiveWorkoutSession | null {
   let raw: string | null;
   try {
@@ -210,32 +239,7 @@ export function loadActiveWorkout(): ActiveWorkoutSession | null {
     backupRawOnce(`${ACTIVE_WORKOUT_KEY}_backup`, raw);
     return null;
   }
-  if (!isRecord(parsed)) return null;
-
-  const routineName = typeof parsed.routineName === 'string' ? parsed.routineName.trim() : '';
-  const exercises = sanitizeExerciseList(parsed.exercises);
-  if (!routineName || exercises.length === 0) return null;
-
-  const now = new Date().toISOString();
-  const startedAt = validIsoDate(parsed.startedAt, now);
-  const rawIndex = typeof parsed.currentExerciseIndex === 'number' && Number.isFinite(parsed.currentExerciseIndex)
-    ? Math.floor(parsed.currentExerciseIndex)
-    : 0;
-  const currentExerciseIndex = Math.max(0, Math.min(exercises.length - 1, rawIndex));
-
-  return {
-    id: typeof parsed.id === 'string' && parsed.id.trim() ? parsed.id.trim() : createSessionId(),
-    routineId: typeof parsed.routineId === 'string' && parsed.routineId.trim() ? parsed.routineId.trim() : null,
-    routineName,
-    workoutType: isWorkoutType(parsed.workoutType) ? parsed.workoutType : inferWorkoutType(routineName),
-    date: validDateKey(parsed.date, toDateKey(new Date(startedAt))),
-    startedAt,
-    currentExerciseIndex,
-    exercises,
-    notes: typeof parsed.notes === 'string' ? parsed.notes.slice(0, 500) : '',
-    linkedWorkoutId: typeof parsed.linkedWorkoutId === 'string' ? parsed.linkedWorkoutId : null,
-    pendingRest: sanitizePendingRest(parsed.pendingRest),
-  };
+  return sanitizeActiveWorkout(parsed);
 }
 
 export function saveActiveWorkout(active: ActiveWorkoutSession | null): boolean {
@@ -372,15 +376,26 @@ export function createActiveWorkoutFromSession(
 
 export function findLastSessionForRoutine(
   sessions: WorkoutSession[],
-  routine: Pick<Routine, 'id' | 'name'>,
+  routine: Pick<Routine, 'id' | 'name' | 'exercises'>,
 ): WorkoutSession | null {
   const sorted = [...sessions].sort((a, b) => b.completedAt.localeCompare(a.completedAt));
   const targetName = routine.name.trim().toLowerCase();
-  return (
-    sorted.find((s) => s.exercises.length > 0 && s.routineId === routine.id)
-    ?? sorted.find((s) => s.exercises.length > 0 && s.routineName.trim().toLowerCase() === targetName)
-    ?? null
-  );
+  const byRoutine = sorted.find((s) => s.exercises.length > 0 && s.routineId === routine.id)
+    ?? sorted.find((s) => s.exercises.length > 0 && s.routineName.trim().toLowerCase() === targetName);
+  if (byRoutine) return byRoutine;
+
+  if (routine.exercises.length > 0) {
+    const routineExSet = new Set(routine.exercises.map((item) => item.exerciseId));
+    const byExactExerciseSet = sorted.find((s) => {
+      if (s.exercises.length !== routine.exercises.length) return false;
+      const sessionExSet = new Set(s.exercises.map((ex) => ex.exerciseId));
+      if (sessionExSet.size !== routineExSet.size) return false;
+      return [...routineExSet].every((id) => sessionExSet.has(id));
+    });
+    if (byExactExerciseSet) return byExactExerciseSet;
+  }
+
+  return null;
 }
 
 export function findLastSessionForWorkoutType(
