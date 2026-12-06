@@ -1,45 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   BookOpen,
   CalendarDays,
   ChartNoAxesCombined,
   ChevronRight,
-  CirclePlus,
   Database,
   Dumbbell,
-  FileText,
-  History,
   House,
   Layers,
-  Play,
   RefreshCw,
+  Search,
   Settings,
-  TrendingUp,
   X,
 } from 'lucide-react';
+import ProgressAnalytics from './components/analytics/ProgressAnalytics';
 import Calendar from './components/calendar/Calendar';
+import UndoToast from './components/common/UndoToast';
+import DashboardHome from './components/dashboard/DashboardHome';
 import ExerciseLibrary from './components/exercises/ExerciseLibrary';
 import RoutineList from './components/routines/RoutineList';
 import DataManagement from './components/settings/DataManagement';
 import ActiveWorkout from './components/workout/ActiveWorkout';
+import DuplicateWorkoutModal from './components/workout/DuplicateWorkoutModal';
+import SessionEditModal from './components/workout/SessionEditModal';
+import WorkoutCard from './components/workout/WorkoutCard';
 import WorkoutForm from './components/workout/WorkoutForm';
 import WorkoutList from './components/workout/WorkoutList';
 import WorkoutSummary from './components/workout/WorkoutSummary';
 import { BUILT_IN_EXERCISES } from './data/exercises';
 import { useLiftLogStore } from './hooks/useLiftLogStore';
 import { useRestTimer } from './hooks/useRestTimer';
-import type { Exercise } from './types/exercise';
+import { MUSCLE_GROUPS, type Exercise, type MuscleGroup } from './types/exercise';
 import type { Routine } from './types/routine';
 import type { WorkoutSession } from './types/session';
-import type { Workout, WorkoutType } from './types/workout';
+import type { Workout, WorkoutStatus, WorkoutType } from './types/workout';
+import { getDateRangeCutoff } from './utils/analytics';
 import { toDateKey } from './utils/date';
 import { type RestTimerState, formatCountdown } from './utils/restTimer';
 import {
   closePendingRestOnSession,
   createActiveWorkoutFromRoutine,
   createActiveWorkoutFromSession,
+  findLastSessionForWorkoutType,
 } from './utils/sessionStorage';
 
 type Tab = 'Home' | 'Diary' | 'Routines' | 'Exercises' | 'Progress' | 'Settings';
@@ -85,6 +88,8 @@ function App() {
     workouts,
     setWorkouts,
     createWorkoutRecordId,
+    deleteWorkoutRecord,
+    duplicateWorkoutRecord,
     customExercises,
     addExercise,
     updateExercise,
@@ -95,17 +100,32 @@ function App() {
     deleteRoutine,
     duplicateRoutine,
     sessions,
+    deleteCompletedSession,
+    updateCompletedSession,
     activeWorkout,
     setActiveWorkout,
     finishActiveWorkout: finishWorkoutAtomically,
     discardActiveWorkout,
     dismissRecoveryNotice,
+    undoToast,
+    pushUndo,
+    performUndo,
+    dismissUndo,
   } = store;
 
   const [activeWorkoutOpen, setActiveWorkoutOpen] = useState(false);
   const didAutoOpenRef = useRef(false);
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null);
   const [summarySession, setSummarySession] = useState<WorkoutSession | null>(null);
+  const [editingSession, setEditingSession] = useState<WorkoutSession | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<{ workout?: Workout | null; session?: WorkoutSession | null } | null>(null);
+  const [progressExerciseId, setProgressExerciseId] = useState<string | null>(null);
+
+  const [diaryQuery, setDiaryQuery] = useState('');
+  const [diaryTypeFilter, setDiaryTypeFilter] = useState<'All' | WorkoutType>('All');
+  const [diaryStatusFilter, setDiaryStatusFilter] = useState<'All' | WorkoutStatus>('All');
+  const [diaryMuscleFilter, setDiaryMuscleFilter] = useState<'All' | MuscleGroup>('All');
+  const [diaryRangeFilter, setDiaryRangeFilter] = useState<'all' | '30d' | '90d'>('all');
 
   useEffect(() => {
     if (!store.hydrated || didAutoOpenRef.current) return;
@@ -118,6 +138,11 @@ function App() {
   const allExercises = useMemo<Exercise[]>(
     () => [...BUILT_IN_EXERCISES, ...customExercises],
     [customExercises],
+  );
+
+  const exerciseMap = useMemo(
+    () => new Map(allExercises.map((ex) => [ex.id, ex])),
+    [allExercises],
   );
 
   const sessionMap = useMemo(
@@ -138,9 +163,64 @@ function App() {
     () => workouts.filter((workout) => workout.date === selectedDate),
     [workouts, selectedDate],
   );
-  const completedCount = workouts.filter((workout) => workout.status === 'completed').length;
-  const plannedCount = workouts.filter((workout) => workout.status === 'planned').length;
-  const latestWorkouts = [...workouts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  const latestWorkouts = useMemo(
+    () => [...workouts].sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4),
+    [workouts],
+  );
+
+  const hasDiaryFilters =
+    diaryQuery.trim() !== ''
+    || diaryTypeFilter !== 'All'
+    || diaryStatusFilter !== 'All'
+    || diaryMuscleFilter !== 'All'
+    || diaryRangeFilter !== 'all';
+
+  const filteredDiaryWorkouts = useMemo(() => {
+    if (!hasDiaryFilters) return [];
+    const q = diaryQuery.trim().toLowerCase();
+    const cutoff = getDateRangeCutoff(diaryRangeFilter);
+
+    return [...workouts]
+      .filter((w) => {
+        if (diaryTypeFilter !== 'All' && w.type !== diaryTypeFilter) return false;
+        if (diaryStatusFilter !== 'All' && w.status !== diaryStatusFilter) return false;
+        if (cutoff && w.date < cutoff) return false;
+
+        const linkedSession = w.sessionId ? sessionMap.get(w.sessionId) : undefined;
+        if (diaryMuscleFilter !== 'All') {
+          if (!linkedSession) return false;
+          const matchesMuscle = linkedSession.exercises.some((ex) => {
+            if (ex.skipped) return false;
+            const m = exerciseMap.get(ex.exerciseId)?.muscleGroup ?? ex.muscleGroupSnapshot;
+            return m === diaryMuscleFilter;
+          });
+          if (!matchesMuscle) return false;
+        }
+
+        if (q) {
+          const title = (w.type === 'Custom' ? (w.customName ?? '') : w.type).toLowerCase();
+          const notes = w.notes.toLowerCase();
+          const inSession = linkedSession
+            ? linkedSession.routineName.toLowerCase().includes(q)
+              || linkedSession.exercises.some((ex) => ex.nameSnapshot.toLowerCase().includes(q))
+            : false;
+          if (!title.includes(q) && !notes.includes(q) && !inSession) return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  }, [
+    hasDiaryFilters,
+    workouts,
+    diaryQuery,
+    diaryTypeFilter,
+    diaryStatusFilter,
+    diaryMuscleFilter,
+    diaryRangeFilter,
+    sessionMap,
+    exerciseMap,
+  ]);
 
   function openAddForm() {
     setEditingWorkout(undefined);
@@ -181,10 +261,11 @@ function App() {
       : item));
   }
 
-  function deleteWorkout() {
+  async function deleteWorkout() {
     if (!deleteTarget) return;
-    setWorkouts((current) => current.filter((item) => item.id !== deleteTarget.id));
+    const id = deleteTarget.id;
     setDeleteTarget(null);
+    await deleteWorkoutRecord(id);
   }
 
   function launchRoutine(routine: Routine) {
@@ -245,6 +326,16 @@ function App() {
     setMonthDate(new Date(Number(completed.date.slice(0, 4)), Number(completed.date.slice(5, 7)) - 1, 1));
   }
 
+  async function handleRetrySave() {
+    const retriedSession = await store.retryPendingWrites();
+    if (retriedSession) {
+      setActiveWorkoutOpen(false);
+      setSummarySession(retriedSession);
+      setSelectedDate(retriedSession.date);
+      setMonthDate(new Date(Number(retriedSession.date.slice(0, 4)), Number(retriedSession.date.slice(5, 7)) - 1, 1));
+    }
+  }
+
   function discardCurrentWorkout() {
     discardActiveWorkout();
     restTimer.skip();
@@ -280,7 +371,11 @@ function App() {
           remainingMs={restTimer.remainingMs}
           autosaveStatus={store.autosaveStatus}
           persistError={store.persistError}
-          onRetrySave={() => void store.retryPendingWrites()}
+          onRetrySave={() => void handleRetrySave()}
+          undoToast={undoToast}
+          onPushUndo={pushUndo}
+          onPerformUndo={() => void performUndo()}
+          onDismissUndo={dismissUndo}
           onChangeActive={(updater) =>
             setActiveWorkout((current) => (current ? updater(current) : current))
           }
@@ -339,7 +434,7 @@ function App() {
               type="button"
               className="secondary-button retry-save-btn"
               disabled={store.retryingSave}
-              onClick={() => void store.retryPendingWrites()}
+              onClick={() => void handleRetrySave()}
             >
               <RefreshCw size={12} /> {store.retryingSave ? 'Retrying…' : 'Retry'}
             </button>
@@ -363,121 +458,40 @@ function App() {
           </div>
         )}
 
-        {tab === 'Home' && <>
-          <div className="eyebrow">YOUR PERSONAL WORKOUT ENGINE</div>
-          <h1>Stay consistent.<br /><span className="muted-heading">See your progress.</span></h1>
-          <p className="subtext">{today}</p>
-
-          <div className="hero-card">
-            <div className="hero-copy">
-              <span className="eyebrow">{activeWorkout ? 'SESSION IN PROGRESS' : 'READY WHEN YOU ARE'}</span>
-              <h2>{activeWorkout ? activeWorkout.routineName : 'Start a workout'}</h2>
-              <p>
-                {activeWorkout
-                  ? 'Your active workout is autosaved in IndexedDB and ready to resume right where you left off.'
-                  : 'Launch a custom routine with live set tracking and rest timer, or log directly to your diary.'}
-              </p>
-              <div className="hero-actions">
-                {activeWorkout ? (
-                  <button className="primary-button" onClick={() => setActiveWorkoutOpen(true)}>
-                    <Play size={16} /> Resume workout
-                  </button>
-                ) : (
-                  <button className="primary-button" onClick={() => setTab('Routines')}>
-                    <Play size={16} /> Choose routine
-                  </button>
-                )}
-                <button className="secondary-button" onClick={() => { setTab('Diary'); openAddForm(); }}>
-                  <CirclePlus size={15} /> Add diary entry
-                </button>
-              </div>
-            </div>
-            <div className="hero-icon"><Dumbbell size={42} strokeWidth={1.4} /></div>
-          </div>
-
-          <div className="section-heading"><h2>Your overview</h2><span className="muted small">From your saved diary</span></div>
-          <div className="stats-grid">
-            <div className="stat-card"><span className="stat-icon"><Activity size={18}/></span><strong>{completedCount}</strong><span>Completed workouts</span></div>
-            <div className="stat-card"><span className="stat-icon"><TrendingUp size={18}/></span><strong>{plannedCount}</strong><span>Planned workouts</span></div>
-          </div>
-
-          {routines.length > 0 && (
-            <>
-              <div className="section-heading">
-                <h2>Quick start routines</h2>
-                <button className="link-button" onClick={() => setTab('Routines')}>All routines <ChevronRight size={14} /></button>
-              </div>
-              <div className="quick-routine-grid">
-                {routines.slice(0, 4).map((routine) => (
-                  <button
-                    key={routine.id}
-                    type="button"
-                    className="quick-routine-chip"
-                    onClick={() => (routine.exercises.length > 0 ? requestStartRoutine(routine) : setTab('Routines'))}
-                  >
-                    <div>
-                      <strong>{routine.name}</strong>
-                      <span>{routine.exercises.length} {routine.exercises.length === 1 ? 'exercise' : 'exercises'}</span>
-                    </div>
-                    <Play size={15} />
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          <div className="section-heading"><h2>Recent sessions</h2><button className="link-button" onClick={() => setTab('Diary')}>Open diary <ChevronRight size={14}/></button></div>
-          {latestWorkouts.length ? (
-            <div className="workout-list">
-              {latestWorkouts.map((workout) => {
-                const hasSummary = Boolean(workout.sessionId && sessionIds.has(workout.sessionId));
-                return (
-                  <div className="recent-row" key={workout.id}>
-                    <div>
-                      <strong>{workout.type === 'Custom' ? workout.customName : workout.type}</strong>
-                      <span>
-                        {workout.date}
-                        {workout.completedSetCount !== undefined ? ` · ${workout.completedSetCount} sets` : ''}
-                      </span>
-                    </div>
-                    <div className="recent-row-right">
-                      {hasSummary && workout.sessionId && (
-                        <>
-                          <button
-                            type="button"
-                            className="text-action complete-action"
-                            onClick={() => {
-                              const found = sessionMap.get(workout.sessionId!);
-                              if (found) requestRepeatSession(found);
-                            }}
-                            aria-label={`Same as last time for ${workout.customName ?? workout.type}`}
-                          >
-                            <History size={14} /> Repeat
-                          </button>
-                          <button
-                            type="button"
-                            className="text-action"
-                            onClick={() => openSummaryForWorkout(workout)}
-                            aria-label={`View summary for ${workout.customName ?? workout.type}`}
-                          >
-                            <FileText size={14} /> Summary
-                          </button>
-                        </>
-                      )}
-                      <span className={`status-pill ${workout.status}`}>{workout.status}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="empty-card"><div className="empty-symbol"><CalendarDays size={22}/></div><div><strong>Your workout history starts here</strong><p>Once you add workouts or finish a routine, your latest sessions will show up here.</p></div><ChevronRight className="muted" size={18}/></div>
-          )}
-        </>}
+        {tab === 'Home' && (
+          <DashboardHome
+            todayLabel={today}
+            workouts={workouts}
+            sessions={sessions}
+            routines={routines}
+            allExercises={allExercises}
+            activeWorkout={activeWorkout}
+            recentWorkouts={latestWorkouts}
+            onContinueActive={() => setActiveWorkoutOpen(true)}
+            onStartFromRoutines={() => setTab('Routines')}
+            onStartRoutine={requestStartRoutine}
+            onOpenDiary={() => setTab('Diary')}
+            onQuickAddWorkout={openAddForm}
+            onCreateRoutine={() => setTab('Routines')}
+            onOpenWorkoutItem={(workout) => {
+              if (workout.sessionId && sessionIds.has(workout.sessionId)) {
+                openSummaryForWorkout(workout);
+              } else {
+                setSelectedDate(workout.date);
+                setMonthDate(new Date(Number(workout.date.slice(0, 4)), Number(workout.date.slice(5, 7)) - 1, 1));
+                setTab('Diary');
+              }
+            }}
+            onInspectExercisePR={(exerciseId) => {
+              setProgressExerciseId(exerciseId);
+              setTab('Progress');
+            }}
+          />
+        )}
 
         {tab === 'Diary' && <>
           <div className="eyebrow">YOUR TRAINING RECORDS</div><h1>Workout diary</h1>
-          <p className="subtext">Choose any date to add, plan, edit, or review a workout.</p>
+          <p className="subtext">Choose any date to add, plan, edit, or search your workout history.</p>
           <Calendar
             selectedDate={selectedDate}
             monthDate={monthDate}
@@ -485,23 +499,148 @@ function App() {
             onSelectDate={setSelectedDate}
             onChangeMonth={setMonthDate}
           />
-          <WorkoutList
-            date={selectedDate}
-            workouts={selectedWorkouts}
-            sessions={sessions}
-            sessionIds={sessionIds}
-            onAdd={openAddForm}
-            onEdit={openEditForm}
-            onDelete={setDeleteTarget}
-            onToggleStatus={toggleStatus}
-            onViewSummary={openSummaryForWorkout}
-            onSameAsLastTime={(workout, previous) =>
-              requestRepeatSession(previous, {
-                linkedWorkoutId: workout.status === 'planned' ? workout.id : null,
-                workoutType: workout.type,
-              })
-            }
-          />
+
+          <div className="diary-filter-panel">
+            <div className="filter-search-row">
+              <div className="search-input-wrap">
+                <Search size={14} />
+                <input
+                  type="search"
+                  aria-label="Search workout history"
+                  placeholder="Search workouts, notes, or exercises…"
+                  value={diaryQuery}
+                  onChange={(e) => setDiaryQuery(e.target.value)}
+                />
+              </div>
+              {hasDiaryFilters && (
+                <button
+                  type="button"
+                  className="secondary-button clear-filter-btn"
+                  onClick={() => {
+                    setDiaryQuery('');
+                    setDiaryTypeFilter('All');
+                    setDiaryStatusFilter('All');
+                    setDiaryMuscleFilter('All');
+                    setDiaryRangeFilter('all');
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div className="diary-filter-selects">
+              <select
+                aria-label="Filter by workout type"
+                value={diaryTypeFilter}
+                onChange={(e) => setDiaryTypeFilter(e.target.value as 'All' | WorkoutType)}
+              >
+                <option value="All">All types</option>
+                <option value="Push">Push</option>
+                <option value="Pull">Pull</option>
+                <option value="Legs">Legs</option>
+                <option value="Custom">Custom</option>
+              </select>
+
+              <select
+                aria-label="Filter by status"
+                value={diaryStatusFilter}
+                onChange={(e) => setDiaryStatusFilter(e.target.value as 'All' | WorkoutStatus)}
+              >
+                <option value="All">All statuses</option>
+                <option value="completed">Completed</option>
+                <option value="planned">Planned</option>
+              </select>
+
+              <select
+                aria-label="Filter diary by muscle group"
+                value={diaryMuscleFilter}
+                onChange={(e) => setDiaryMuscleFilter(e.target.value as 'All' | MuscleGroup)}
+              >
+                <option value="All">All muscles</option>
+                {MUSCLE_GROUPS.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter diary by date range"
+                value={diaryRangeFilter}
+                onChange={(e) => setDiaryRangeFilter(e.target.value as 'all' | '30d' | '90d')}
+              >
+                <option value="all">All dates</option>
+                <option value="30d">Last 30 days</option>
+                <option value="90d">Last 90 days</option>
+              </select>
+            </div>
+          </div>
+
+          {hasDiaryFilters ? (
+            <section className="selected-day-section">
+              <div className="selected-day-heading">
+                <div>
+                  <span className="eyebrow">HISTORY SEARCH</span>
+                  <h2>Matching workouts</h2>
+                  <p>{filteredDiaryWorkouts.length} {filteredDiaryWorkouts.length === 1 ? 'result' : 'results'}</p>
+                </div>
+              </div>
+              {filteredDiaryWorkouts.length > 0 ? (
+                <div className="workout-list">
+                  {filteredDiaryWorkouts.map((workout) => {
+                    const matchingPrev = findLastSessionForWorkoutType(sessions, workout.type, workout.customName);
+                    const linkedSess = workout.sessionId ? sessionMap.get(workout.sessionId) ?? null : null;
+                    return (
+                      <WorkoutCard
+                        key={workout.id}
+                        workout={workout}
+                        showDate
+                        hasSummary={Boolean(workout.sessionId && sessionIds.has(workout.sessionId))}
+                        canRepeatLast={Boolean(matchingPrev)}
+                        onViewSummary={openSummaryForWorkout}
+                        onSameAsLastTime={matchingPrev ? (w) =>
+                          requestRepeatSession(matchingPrev, {
+                            linkedWorkoutId: w.status === 'planned' ? w.id : null,
+                            workoutType: w.type,
+                          }) : undefined}
+                        onDuplicate={(w) => setDuplicateTarget({ workout: w, session: linkedSess })}
+                        onEdit={openEditForm}
+                        onDelete={setDeleteTarget}
+                        onToggleStatus={toggleStatus}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="empty-day">
+                  <div className="empty-symbol"><Search size={20} /></div>
+                  <strong>No workouts match those filters</strong>
+                  <p>Adjust your search text, workout type, muscle group, or date range.</p>
+                </div>
+              )}
+            </section>
+          ) : (
+            <WorkoutList
+              date={selectedDate}
+              workouts={selectedWorkouts}
+              sessions={sessions}
+              sessionIds={sessionIds}
+              onAdd={openAddForm}
+              onEdit={openEditForm}
+              onDelete={setDeleteTarget}
+              onDuplicate={(w) => {
+                const linkedSess = w.sessionId ? sessionMap.get(w.sessionId) ?? null : null;
+                setDuplicateTarget({ workout: w, session: linkedSess });
+              }}
+              onToggleStatus={toggleStatus}
+              onViewSummary={openSummaryForWorkout}
+              onSameAsLastTime={(workout, previous) =>
+                requestRepeatSession(previous, {
+                  linkedWorkoutId: workout.status === 'planned' ? workout.id : null,
+                  workoutType: workout.type,
+                })
+              }
+            />
+          )}
         </>}
 
         {tab === 'Routines' && <>
@@ -532,18 +671,19 @@ function App() {
           />
         </>}
 
-        {tab === 'Progress' && <>
-          <div className="eyebrow">YOUR TRAINING TRENDS</div><h1>Progress</h1><p className="subtext">Your exercise graphs and overall statistics.</p>
-          <div className="placeholder-panel">
-            <ChartNoAxesCombined size={30}/>
-            <h2>Progress analytics coming next</h2>
-            <p>
-              Your workout diary and session engine have recorded {sessions.length}{' '}
-              detailed {sessions.length === 1 ? 'session' : 'sessions'} and {completedCount} completed diary workouts.
-              Exercise-level weight, reps, volume and personal-record trends will be added in Phase 8.
-            </p>
-          </div>
-        </>}
+        {tab === 'Progress' && (
+          <>
+            <div className="eyebrow">PROGRESSIVE OVERLOAD ANALYTICS</div>
+            <h1>Progress</h1>
+            <p className="subtext">Track weights, repetitions, working volume, estimated 1RM, and personal records.</p>
+            <ProgressAnalytics
+              sessions={sessions}
+              allExercises={allExercises}
+              initialExerciseId={progressExerciseId}
+              onStartWorkout={() => setTab('Routines')}
+            />
+          </>
+        )}
 
         {tab === 'Settings' && <>
           <div className="eyebrow">MAKE LIFTLOG YOURS</div><h1>Settings</h1><p className="subtext">Preferences, local database, and JSON backup management.</p>
@@ -618,7 +758,11 @@ function App() {
           <div className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
             <span className="eyebrow">DELETE SESSION</span>
             <h2 id="delete-title">Delete this workout?</h2>
-            <p>This action cannot be undone. The workout will be removed from your diary.</p>
+            <p>
+              {deleteTarget.sessionId
+                ? 'This workout and its linked completed session will be removed from your log. You can restore it right after with Undo.'
+                : 'This workout will be removed from your diary. You can restore it right after with Undo.'}
+            </p>
             <div className="form-actions">
               <button className="secondary-button" onClick={() => setDeleteTarget(null)}>Cancel</button>
               <button className="danger-button" onClick={deleteWorkout}>Delete workout</button>
@@ -668,10 +812,66 @@ function App() {
         </div>
       )}
 
+      {undoToast && (
+        <UndoToast
+          toast={undoToast}
+          onUndo={() => void performUndo()}
+          onDismiss={dismissUndo}
+        />
+      )}
+
       {summarySession && (
         <WorkoutSummary
           session={summarySession}
           onClose={() => setSummarySession(null)}
+          onEditSession={(sess) => {
+            setSummarySession(null);
+            setEditingSession(sess);
+          }}
+          onDuplicateSession={(sess) => {
+            const linkedW = workouts.find((w) => w.sessionId === sess.id) ?? null;
+            setSummarySession(null);
+            setDuplicateTarget({ workout: linkedW, session: sess });
+          }}
+          onDeleteSession={async (sess) => {
+            setSummarySession(null);
+            await deleteCompletedSession(sess.id);
+          }}
+        />
+      )}
+
+      {editingSession && (
+        <SessionEditModal
+          session={editingSession}
+          onSave={async (updated) => {
+            const saved = await updateCompletedSession(updated);
+            setEditingSession(null);
+            if (saved) {
+              setSummarySession(saved);
+              setSelectedDate(saved.date);
+              setMonthDate(new Date(Number(saved.date.slice(0, 4)), Number(saved.date.slice(5, 7)) - 1, 1));
+            }
+          }}
+          onClose={() => setEditingSession(null)}
+        />
+      )}
+
+      {duplicateTarget && (
+        <DuplicateWorkoutModal
+          workout={duplicateTarget.workout}
+          session={duplicateTarget.session}
+          onConfirm={async ({ targetDate, status }) => {
+            const created = await duplicateWorkoutRecord({
+              workout: duplicateTarget.workout,
+              session: duplicateTarget.session,
+              targetDate,
+              status,
+            });
+            setDuplicateTarget(null);
+            setSelectedDate(created.workout.date);
+            setMonthDate(new Date(Number(created.workout.date.slice(0, 4)), Number(created.workout.date.slice(5, 7)) - 1, 1));
+          }}
+          onClose={() => setDuplicateTarget(null)}
         />
       )}
     </main>

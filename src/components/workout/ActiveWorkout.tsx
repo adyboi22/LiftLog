@@ -19,6 +19,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
+import type { UndoAction, UndoToastState } from '../../hooks/useLiftLogStore';
 import type { Exercise } from '../../types/exercise';
 import type { ActiveWorkoutSession, LoggedSet, SessionExercise, WorkoutSession } from '../../types/session';
 import type { RestTimerState } from '../../utils/restTimer';
@@ -33,6 +34,7 @@ import {
   recordSetCompletionRest,
 } from '../../utils/sessionStorage';
 import { MAX_WEIGHT_KG } from '../../utils/storageHelpers';
+import UndoToast from '../common/UndoToast';
 import ExercisePickerModal from '../exercises/ExercisePickerModal';
 import RestTimer from '../timer/RestTimer';
 
@@ -57,6 +59,10 @@ interface ActiveWorkoutProps {
   autosaveStatus?: 'saved' | 'saving' | 'error';
   persistError?: string | null;
   onRetrySave?: () => void;
+  undoToast?: UndoToastState | null;
+  onPushUndo?: (action: UndoAction) => void;
+  onPerformUndo?: () => void;
+  onDismissUndo?: () => void;
 }
 
 interface SetRowProps {
@@ -249,6 +255,10 @@ export default function ActiveWorkout({
   autosaveStatus = 'saved',
   persistError = null,
   onRetrySave,
+  undoToast = null,
+  onPushUndo,
+  onPerformUndo,
+  onDismissUndo,
 }: ActiveWorkoutProps) {
   const [elapsedSeconds, setElapsedSeconds] = useState(() => {
     const started = Date.parse(active.startedAt);
@@ -399,6 +409,9 @@ export default function ActiveWorkout({
 
   function removeSet(setId: string) {
     if (!currentExercise) return;
+    const setIndex = currentExercise.sets.findIndex((s) => s.id === setId);
+    const removedSet = setIndex >= 0 ? currentExercise.sets[setIndex] : null;
+
     onChangeActive((session) => {
       const cleared = clearSetRestRecord(session, currentExercise.id, setId);
       return {
@@ -410,6 +423,17 @@ export default function ActiveWorkout({
         ),
       };
     });
+
+    if (removedSet && onPushUndo) {
+      onPushUndo({
+        kind: 'active-remove-set',
+        label: `Removed set from ${currentExercise.nameSnapshot}`,
+        activeWorkoutId: active.id,
+        exerciseId: currentExercise.id,
+        index: setIndex,
+        set: removedSet,
+      });
+    }
   }
 
   function toggleSkipCurrent() {
@@ -461,9 +485,12 @@ export default function ActiveWorkout({
 
   function removeCurrentExercise() {
     if (active.exercises.length <= 1 || !currentExercise) return;
+    const removedEx = currentExercise;
+    const removedIndex = safeIndex;
+
     onChangeActive((session) => {
-      const remaining = session.exercises.filter((ex) => ex.id !== currentExercise.id);
-      const clearPending = session.pendingRest?.exerciseId === currentExercise.id
+      const remaining = session.exercises.filter((ex) => ex.id !== removedEx.id);
+      const clearPending = session.pendingRest?.exerciseId === removedEx.id
         ? null
         : session.pendingRest;
       return {
@@ -474,6 +501,16 @@ export default function ActiveWorkout({
       };
     });
     setRemoveExerciseConfirm(false);
+
+    if (onPushUndo) {
+      onPushUndo({
+        kind: 'active-remove-exercise',
+        label: `Removed "${removedEx.nameSnapshot}" from workout`,
+        activeWorkoutId: active.id,
+        index: removedIndex,
+        exercise: removedEx,
+      });
+    }
   }
 
   function moveCurrentExercise(direction: -1 | 1) {
@@ -1001,6 +1038,9 @@ export default function ActiveWorkout({
             )}
           </div>
         </div>
+      )}
+      {undoToast && onPerformUndo && onDismissUndo && (
+        <UndoToast toast={undoToast} onUndo={onPerformUndo} onDismiss={onDismissUndo} />
       )}
     </div>
   );

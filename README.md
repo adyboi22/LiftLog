@@ -1,4 +1,4 @@
-# LiftLog – Version 7.1 (Phases 1–7 Reliability Release)
+# LiftLog – Version 10.1 (Phases 1–10 Maintenance & Audit Fix Release)
 
 LiftLog is a mobile-first personal workout tracker built with React, TypeScript, Vite, and **IndexedDB via Dexie.js**. All data is stored locally in your browser with deterministic LocalStorage migration, serialized autosave & error recovery, atomic workout completion, and validated JSON backup & restore.
 
@@ -26,11 +26,25 @@ LiftLog is a mobile-first personal workout tracker built with React, TypeScript,
 - Timestamp-based **Rest Timer** (`60s`, `90s`, `120s`, custom duration, auto-start, pause, resume, skip, reset, optional Web Audio & vibration) + per-set **Rest History** (`restStartedAt`, `restEndedAt`, `restDurationSeconds`)
 - **Workout Summary** with Warm-up badges, per-set rest pills, exercise notes, skipped exercises, and duplicate-safe Diary integration
 
-**Phase 7 — Local Database & Data Safety (V7)**
+**Phase 7 — Local Database & Data Safety (V7 / V7.1)**
 - **IndexedDB via Dexie.js** (`liftlog_db`, schema v1) storing workouts, custom exercises, routines, sessions, active workout recovery state, and app state (`rest_timer`, migration report)
 - **Idempotent LocalStorage migration**: automatically migrates legacy V2/V3/V4/V4.1 keys (`liftlog_workouts`, `liftlog_custom_exercises`, `liftlog_routines`, `liftlog_sessions`, `liftlog_active_workout`, `liftlog_rest_timer`) on first startup without deleting original LocalStorage data and without creating duplicates
 - **Serialized Autosave & Recovery**: every edit is queued and persisted atomically to IndexedDB, recovering unfinished workouts and active rest timers across reloads or restarts
 - **JSON Export & Import / Backup & Restore** in **Settings**: download complete `.json` backups (`formatVersion: 1`), validate files before mutating state, preview record counts, and restore using **Merge** (skip duplicates) or **Replace** (full reset with confirmation)
+
+**Phase 8 — Progressive Overload Analytics (V10)**
+- **Progress Tab (`ProgressAnalytics` + `TrendChart`)**: searchable/filterable exercise analytics with date-range presets (`30D`, `90D`, `6M`, `1Y`, `All`)
+- **Weight, Reps & Volume Progression**: tracks latest, previous, and highest working metrics independently per exercise; includes **Reps at specific weight** filtering and separates warm-up sets from normal working volume
+- **Estimated 1RM**: calculates Epley estimated 1RM (`weight * (1 + reps / 30)`) across valid weighted working sets (1–12 reps)
+- **Personal Records (PRs) & Exercise Comparison**: dynamically detects Max Weight, Best Est. 1RM, Best Session Volume, and Max Reps without duplicate PR alerts on ties; includes side-by-side Exercise Comparison with weighted-set comparability safeguard
+
+**Phase 9 — Home Dashboard & Training Insights (V10)**
+- **Overview & Quick Actions**: completed totals, weekly/monthly counts, 4-week average frequency, plus 1-tap `Quick-add workout`, `New routine`, `Open diary`, and quick-start routine chips
+- **Consistency & Volume Trends**: 12-week activity consistency heatmap with active streak, toggleable Weekly (8W) / Monthly (6M) working volume bar chart, muscle group distribution bars, clickable Recent PRs, and clickable Recent activity
+
+**Phase 10 — UX & History Management Upgrade (V10)**
+- **Enhanced Calendar & Filters**: Month/Year dropdown pickers, monthly completed/planned summary, `Today` jump button, plus Diary history search/filtering (text, workout type, status, muscle group, date range) and Routine search/muscle filtering
+- **Historical Editing, Duplication & Scoped Undo**: edit or delete completed sessions directly from `WorkoutSummary` (syncing `sessions` + `workouts` atomically), duplicate workouts onto any target date, and undo deleted workouts/routines or active-workout set/exercise removals via the **Undo** toast
 
 ## Requirements
 
@@ -62,7 +76,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-`npm.cmd test` runs the Vitest suite (validation, Dexie migration, serialized backup/restore, atomic completion rollback, expired timer recovery, React StrictMode & component tests). `npm.cmd run build` runs `tsc -b` (strict TypeScript type check) and `vite build` into `dist/`.
+`npm.cmd test` runs the Vitest suite (validation, Dexie migration, serialized backup/restore, atomic completion & retry recovery, historical edit sync, analytics filter sync, dashboard counting, React StrictMode & component tests). `npm.cmd run build` runs `tsc -b` (strict TypeScript type check) and `vite build` into `dist/`.
 
 ## Backup & Restore
 

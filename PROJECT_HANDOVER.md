@@ -1,6 +1,6 @@
 # LiftLog – Project Handover
 
-Last updated for **Version 7.1.0 (Audit-Driven Bug Fixes & Reliability Release, Phases 1–7 Complete)**.
+Last updated for **Version 10.1.0 (Audit Fixes & Reliability Maintenance Release, Phases 1–10 Complete)**.
 
 ## 1. Project overview
 
@@ -11,18 +11,27 @@ LiftLog is a mobile-first personal workout tracking single-page web app with no 
 
 ## 2. Current version
 
-**7.1.0** – Phases 1–7 complete (V7 reliability release). Navigation: `Home`, `Diary`, `Routines`, `Exercises`, `Progress`, `Settings` (plus full-screen `ActiveWorkout` mode while training).
+**10.1.0** – Phases 1–10 complete (V10.1 Audit Fixes & Reliability Maintenance Release). Navigation: `Home`, `Diary`, `Routines`, `Exercises`, `Progress`, `Settings` (plus full-screen `ActiveWorkout` mode while training).
 
-**Boundary:** Phases 8–12 (analytics charts/PRs, expanded progress dashboard, UX expansion, PWA offline packaging, Android TWA/Capacitor packaging, final release) are intentionally **not** started in V7.1.
+**Boundary:** Phases 11–12 (PWA offline service worker/manifest, Android TWA/Capacitor packaging, final release) are intentionally **not** started in V10.1.
 
-## 3. Version & Phase History (V1–V7.1 / Phases 1–7)
+## 3. Version & Phase History (V1–V10 / Phases 1–10)
 
 - **V1 (Phase 1)**: Initial 4-tab layout, dark theme, responsive shell.
 - **V2 (Phase 2)**: Monthly Workout Diary calendar, Push/Pull/Legs/Custom workouts, planned/completed status, notes, Home stats (`liftlog_workouts`).
 - **V3 (Phase 3)**: 67 built-in exercises, search/aliases/filters, custom exercise CRUD (`liftlog_custom_exercises`).
 - **V4 / V4.1 (Phases 4–6)**: Custom Routine Builder (`liftlog_routines`), Active Workout engine (`liftlog_active_workout`), Warm-up/Normal sets, per-exercise & overall workout notes, mid-workout add/remove/substitute/reorder, Same as Last Time, Previous Performance, timestamp-based Rest Timer (`liftlog_rest_timer`) & per-set Rest History, Workout Summary (`liftlog_sessions`), and duplicate-safe Diary sync.
-- **V7 (Phase 7)**: Dexie.js IndexedDB layer (`liftlog_db`), LocalStorage migration, serialized autosave & reload recovery, JSON export/import & Backup/Restore UI in Settings.
-- **V7.1 (Reliability Release — Current)**: Audit-driven fixes for autosave error masking, serialized DB queue across backup/restore/migration, atomic workout completion, expired rest timer recovery using original `endTimeMs`, deterministic migration IDs & unavailable LocalStorage handling, real calendar date validation, set input validation & StrictMode-safe writes, exact exercise-set routine matching, diff-based Dexie collection syncing, React `ErrorBoundary`, mobile UI overlap/alignment fixes, and an automated Vitest suite (`npm test`).
+- **V7 / V7.1 (Phase 7 & Reliability Release)**: Dexie.js IndexedDB layer (`liftlog_db`), LocalStorage migration, serialized DB queue, autosave error isolation, atomic workout completion, expired rest timer recovery, deterministic migration IDs, JSON backup/restore, ErrorBoundary, and Vitest suite.
+- **V10 (Phases 8–10)**:
+  - **Phase 8 (Progressive Overload Analytics)**: Exercise-level Weight, Repetition (including reps-at-specific-weight), Working Volume (`weight × reps`, separating warm-ups from normal working sets), Epley Estimated 1RM (`weight * (1 + reps / 30)` for working weighted sets `1–12` reps; `1RM = weight` at 1 rep), non-duplicating PR calculation (`Max Weight`, `Best Est. 1RM`, `Best Session Volume`, `Max Reps`), side-by-side Exercise Comparison (with weighted-set comparability safeguard), date-range filters (`30D`, `90D`, `6M`, `1Y`, `All`), and interactive responsive SVG charts on the **Progress** tab.
+  - **Phase 9 (Dashboard & Insights)**: Upgraded **Home** dashboard with Quick Actions (`Quick-add workout`, `New routine`, `Open diary`), 4 overview cards (Completed, This week, This month, Avg / week 4W), 12-week activity consistency heatmap + weekly streak, Weekly/Monthly volume trends, Muscle group working-set distribution bars, clickable Recent PRs (jumping into Progress), and clickable Recent activity (opening Workout Summary or Diary date).
+  - **Phase 10 (UX Upgrade)**: Calendar Month/Year pickers, monthly completed/planned counts, and `Today` jump button; Diary/Workout History search & multi-filter bar (type, status, muscle group, date range); Routine search & muscle filter; historical Workout Session edit (`SessionEditModal`) & delete synced atomically across `sessions` and `workouts`; independent Workout Duplication (`DuplicateWorkoutModal`); and a scoped `UndoToast` for deleted workouts/sessions, deleted routines, and active-workout set/exercise removal.
+- **V10.1 (Audit Fixes — Current)**:
+  - Fixed historical session edit title/type (`Push`/`Pull`/`Legs`/`Custom`) and cleared-notes sync to linked Diary `Workout` records plus `SessionEditModal` weight/reps validation with inline alerts & blur revert.
+  - Fixed `ProgressAnalytics` exercise selector & chart filter synchronization (auto-selecting first matching filtered exercise, resetting weight selection cleanly, and rendering `"No logged exercises match your filter."` without silent fallback).
+  - Fixed Dashboard & activity heatmap completed-workout counting to exclude sessions linked to `'planned'` diary entries, deduplicate multiple linked records, preserve Monday-based weekly boundaries, and exclude future-dated workouts from `workoutsThisMonth`.
+  - Cleared pending `UndoToast` across `restoreBackup` / `rerunMigration` with epoch guards blocking stale undo callbacks, and added dedicated `pendingCompletionRef` tracking + genuine `completeWorkoutAtomically` retry via `retryPendingWrites` so unrelated saves never clear a failed completion error.
+  - Added Escape-key closing to `WorkoutForm`, `SessionEditModal`, and `DuplicateWorkoutModal`; updated Diary delete confirmation copy to reflect Undo availability; and replaced `TrendChart` hardcoded gradient ID with `useId()`.
 
 ## 4. Technology stack
 
@@ -71,16 +80,23 @@ src/
     repositories.ts            Diff-based collection sync, expired-timer recovery, atomic completion
     backup.ts                  Serialized JSON backup creation, strict validation, Merge & Replace restore
   hooks/
-    useLiftLogStore.ts         Central IndexedDB store, per-slice error tracking, StrictMode-safe refs
+    useLiftLogStore.ts         Central IndexedDB store, per-slice error tracking, historical session edit/delete/duplicate, scoped Undo
     useRestTimer.ts            Timestamp countdown, visibility sync, Dexie `appState` persistence
   components/
+    analytics/ProgressAnalytics.tsx Phase 8 analytics UI (Weight, Reps, Volume, Est. 1RM, Compare, PR cards)
+    analytics/TrendChart.tsx   Responsive SVG line/bar trend chart with interactive point selection
+    dashboard/DashboardHome.tsx Phase 9 Home dashboard (overview stats, consistency heatmap, volume trends, muscle bars, PRs)
     common/ErrorBoundary.tsx   Root render error boundary with recovery & reload actions
+    common/UndoToast.tsx       Scoped Undo toast for diary/routine/active-workout deletions
     settings/DataManagement.tsx DB status card, Export JSON, Restore preview & confirmation
-    workout/ActiveWorkout.tsx  Validated weight/reps inputs, Warm-up/Normal sets, notes, reorder, rest history
-    workout/WorkoutSummary.tsx Session summary modal
-    workout/WorkoutForm/Card/List Diary UI (with real calendar date check)
-    routines/, exercises/, timer/, calendar/
+    workout/ActiveWorkout.tsx  Validated weight/reps inputs, Warm-up/Normal sets, notes, reorder, rest history, Undo triggers
+    workout/WorkoutSummary.tsx Session summary modal with Edit, Duplicate, and Delete actions
+    workout/SessionEditModal.tsx Historical completed session editor (updates sessions + linked diary workout)
+    workout/DuplicateWorkoutModal.tsx Independent workout duplication modal
+    workout/WorkoutForm/Card/List Diary UI & History search/filter results
+    routines/, exercises/, timer/, calendar/ (Month/Year pickers & Today jump)
   utils/
+    analytics.ts               Pure derived Phase 8 & 9 calculations (Epley 1RM, PRs, volume, muscle distribution, heatmap)
     storageHelpers.ts          Real calendar date validation (`isValidDateKey`), deterministic IDs, `canonicalJson`
     storage.ts, exerciseStorage.ts, routineStorage.ts, sessionStorage.ts, restTimer.ts, date.ts, exerciseUtils.ts
 tests/
@@ -88,6 +104,8 @@ tests/
   validationAndMatching.test.ts Calendar date validation & exact routine exercise-set matching
   migrationAndDb.test.ts       Fresh DB, deterministic/unavailable LS migration, expired timer, atomic finish & rollback, backup
   reactComponents.test.tsx     StrictMode write count, autosave error masking & retry, set input validation, ErrorBoundary
+  v10AnalyticsAndUx.test.tsx   Phase 8-10 analytics, Epley 1RM, PR deduplication, comparison safeguard, dashboard, Undo & UX controls
+  v101AuditFixes.test.tsx      V10.1 audit regression tests (historical edit sync, Progress filters, dashboard counting, restore/retry)
 ```
 
 ## 7. LocalStorage Migration & Backup/Restore
@@ -106,30 +124,29 @@ npm.cmd run build    # type-check (tsc -b) + production bundle (dist/)
 npm.cmd run preview  # preview production bundle
 ```
 
-## 9. Tests Performed for V7.1
+## 9. Tests Performed for V10.1
 
-- **`npm.cmd test` (`vitest run`)**: **14 passed / 14 total** across 3 test files (`tests/validationAndMatching.test.ts`, `tests/migrationAndDb.test.ts`, `tests/reactComponents.test.tsx`) covering real calendar dates, exact routine matching, fresh DB, V2/V3/V4 migration, deterministic ID-less/duplicate-ID migration, repeated migration, unavailable LocalStorage + later retry, expired timer recovery, atomic completion + duplicate guard + rollback on failure, queued export/restore + merge/replace, StrictMode single-write behavior, autosave error non-masking + retry, invalid weight/reps validation + blur revert, and `ErrorBoundary`.
+- **`npm.cmd test` (`vitest run`)**: **5 test files / 28 passed (28 total)** across `tests/validationAndMatching.test.ts`, `tests/migrationAndDb.test.ts`, `tests/reactComponents.test.tsx`, `tests/v10AnalyticsAndUx.test.tsx`, and `tests/v101AuditFixes.test.tsx`.
 - **`npm.cmd run build`**: `tsc -b && vite build` passed with exit code `0`.
-- **Browser End-to-End Verification (`http://127.0.0.1:4176/` at `375×812` mobile viewport)**: Verified all 6 tabs with zero page-level overflow, chip scrolling inside `Exercises` & `ExercisePickerModal`, aligned `RoutineForm` target inputs, non-overlapping Rest Timer controls (`RESTING` / `PAUSED`), non-overlapping flex `kg` / `reps` unit labels (`+2px` gap via bounding-box inspection), invalid weight/reps alerts + complete-button disable + blur revert, reload recovery, clearing of stale `recoveryNotice` after Finish, Diary completion entry, Settings `Export JSON` download, and `0` console errors.
+- **Browser End-to-End Verification (`http://127.0.0.1:4174/` across `375×812`, `390×844`, and `1280×800`)**: Verified `0` console errors, `0` uncaught page errors, zero horizontal overflow across viewports, historical session edit title/notes sync & inline weight validation, `ProgressAnalytics` muscle filter sync & empty filter state, Dashboard counting when linked diary workout toggles planned/completed, Escape-key closing across forms/modals, Undo toast & backup replace clearing pending Undo.
 
 ## 10. Known Limitations
 
+- Weight unit is currently fixed to `kg` (no `kg`/`lb` switcher).
 - Multi-tab live sync across two open tabs in the same browser (`BroadcastChannel`) is not implemented.
-- Physical Android/iOS hardware vibration, physical speaker audio chimes, and Safari/Firefox/Edge browsers were not directly tested.
-- When a `reps` set input is completely empty on a `375px` screen, the word `"reps"` placeholder is slightly tight inside `46.66px` (entered digits and the `.set-unit` `reps` label render cleanly with zero overlap).
+- Physical Android/iOS hardware vibration, audio chimes, and Safari/Firefox/Edge browsers were not directly tested.
+- Clearing a numeric set input to empty (`""`) immediately updates weight/reps to `null` (intentional for unweighted/bodyweight sets); therefore, in an input where clearing to `""` occurs as an intermediate step before typing an invalid value (such as `-5`), blur restores `""` rather than a value overwritten before `-5`.
 - Legacy LocalStorage hooks (`useCustomExercises.ts`, `useRoutines.ts`, `useSessions.ts`) remain in `src/hooks/` untouched for reference; `useLiftLogStore.ts` is the active store.
+- Analytics charts and dashboard metrics derive on the fly from `sessions` and `workouts` in IndexedDB (`liftlog_db` schema v1 remains unchanged with zero breaking migrations).
 
-## 11. Future Roadmap (Phases 8–12)
+## 11. Future Roadmap (Phases 11–12)
 
-- **Phase 8**: Progress Analytics & Charts (weight, reps, volume trends, estimated 1RM, PR tracking on `Progress`).
-- **Phase 9**: Overall Dashboard Expansion (streaks, weekly volume, muscle split summaries).
-- **Phase 10**: UX Polish & Accessibility audit (shortcuts, unit switching `kg`/`lb`).
-- **Phase 11**: PWA Support (service worker, manifest, offline caching).
+- **Phase 11**: PWA Support (service worker, web app manifest, offline caching).
 - **Phase 12**: Android Packaging & Final Release (Capacitor/TWA wrapper, release builds).
 
 ## 12. Git workflow
 
-Extract `LiftLog-V7.1.zip` into `D:\liftlog` (keep `.git` untouched), ensure `node_modules/` and `dist/` are in `.gitignore`, then:
+Extract `LiftLog-V10.1.zip` into `D:\liftlog` (keep `.git` untouched), ensure `node_modules/` and `dist/` are in `.gitignore`, then:
 
 ```powershell
 cd D:\liftlog
@@ -140,6 +157,6 @@ npm.cmd test
 npm.cmd run build
 git status
 git add -A
-git commit -m "Release LiftLog V7.1: reliability, migration, atomic completion, mobile UI & test fixes"
+git commit -m "Release LiftLog V10.1: independent audit fixes & regression tests"
 git push
 ```

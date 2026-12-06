@@ -13,6 +13,7 @@ interface WorkoutListProps {
   onAdd: () => void;
   onEdit: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
+  onDuplicate?: (workout: Workout) => void;
   onToggleStatus: (workout: Workout) => void;
   onViewSummary?: (workout: Workout) => void;
   onSameAsLastTime?: (workout: Workout, previous: WorkoutSession) => void;
@@ -26,6 +27,7 @@ export default function WorkoutList({
   onAdd,
   onEdit,
   onDelete,
+  onDuplicate,
   onToggleStatus,
   onViewSummary,
   onSameAsLastTime,
@@ -53,6 +55,7 @@ export default function WorkoutList({
                 canRepeatLast={Boolean(matchingPrev)}
                 onViewSummary={onViewSummary}
                 onSameAsLastTime={matchingPrev && onSameAsLastTime ? (w) => onSameAsLastTime(w, matchingPrev) : undefined}
+                onDuplicate={onDuplicate}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onToggleStatus={onToggleStatus}

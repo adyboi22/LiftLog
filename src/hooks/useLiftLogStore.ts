@@ -11,24 +11,66 @@ import { db } from '../db/liftlogDb';
 import { type MigrationReport, migrateLocalStorageToIndexedDb } from '../db/migration';
 import {
   completeWorkoutAtomically,
+  deleteWorkoutAndSessionAtomically,
   loadInitialAppData,
   readAllFromDatabase,
+  restoreWorkoutAndSessionAtomically,
   saveActiveWorkoutToDb,
   saveCustomExercisesToDb,
   saveRestTimerToDb,
   saveRoutinesToDb,
   saveSessionsToDb,
   saveWorkoutsToDb,
+  updateCompletedSessionAtomically,
 } from '../db/repositories';
 import type { CustomExercise, ExerciseFormData } from '../types/exercise';
 import type { Routine, RoutineFormData } from '../types/routine';
-import type { ActiveWorkoutSession, WorkoutSession } from '../types/session';
+import type { ActiveWorkoutSession, LoggedSet, SessionExercise, WorkoutSession } from '../types/session';
 import type { Workout } from '../types/workout';
 import { createExerciseId } from '../utils/exerciseStorage';
 import { type RestTimerState, createInitialTimerState } from '../utils/restTimer';
 import { createRoutineId, duplicateRoutineData } from '../utils/routineStorage';
-import { finalizeActiveWorkout } from '../utils/sessionStorage';
+import {
+  createLoggedSetId,
+  createSessionExerciseId,
+  createSessionId,
+  finalizeActiveWorkout,
+} from '../utils/sessionStorage';
 import { createUniqueId } from '../utils/storageHelpers';
+
+export type UndoAction =
+  | {
+      kind: 'delete-workout';
+      label: string;
+      workout: Workout | null;
+      session: WorkoutSession | null;
+    }
+  | {
+      kind: 'delete-routine';
+      label: string;
+      routine: Routine;
+    }
+  | {
+      kind: 'active-remove-set';
+      label: string;
+      activeWorkoutId: string;
+      exerciseId: string;
+      index: number;
+      set: LoggedSet;
+    }
+  | {
+      kind: 'active-remove-exercise';
+      label: string;
+      activeWorkoutId: string;
+      index: number;
+      exercise: SessionExercise;
+    };
+
+export interface UndoToastState {
+  id: string;
+  epoch: number;
+  action: UndoAction;
+}
 
 export type AutosaveStatus = 'saved' | 'saving' | 'error';
 
@@ -48,6 +90,7 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
   const [retryingSave, setRetryingSave] = useState(false);
   const [migrationReport, setMigrationReport] = useState<MigrationReport | null>(null);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
 
   const [workouts, setWorkoutsState] = useState<Workout[]>([]);
   const [customExercises, setCustomExercisesState] = useState<CustomExercise[]>([]);
@@ -65,13 +108,20 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
 
   const pendingWritesRef = useRef(0);
   const failedSlicesRef = useRef<Set<PersistSlice>>(new Set());
+  const pendingCompletionRef = useRef<{
+    epoch: number;
+    session: WorkoutSession;
+    linkedWorkoutId: string | null;
+  } | null>(null);
   const mutationEpochRef = useRef(0);
   const finishingRef = useRef(false);
+  const undoTimerRef = useRef<number | null>(null);
+  const undoToastRef = useRef<UndoToastState | null>(null);
   const onHydrateTimerRef = useRef(onHydrateTimer);
   onHydrateTimerRef.current = onHydrateTimer;
 
   const refreshAutosaveStatus = useCallback(() => {
-    if (failedSlicesRef.current.size > 0) {
+    if (failedSlicesRef.current.size > 0 || pendingCompletionRef.current !== null) {
       setAutosaveStatus('error');
     } else if (pendingWritesRef.current > 0) {
       setAutosaveStatus('saving');
@@ -117,21 +167,85 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
         pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
         if (capturedEpoch === mutationEpochRef.current) {
           failedSlicesRef.current.add(slice);
-          setPersistError('Could not save your latest changes to local IndexedDB. Tap Retry to sync.');
+          if (pendingCompletionRef.current === null) {
+            setPersistError('Could not save your latest changes to local IndexedDB. Tap Retry to sync.');
+          }
         }
         refreshAutosaveStatus();
       });
   }, [refreshAutosaveStatus]);
 
-  const retryPendingWrites = useCallback(async () => {
-    const slices = [...failedSlicesRef.current];
-    if (slices.length === 0) {
+  const executeAtomicCompletion = useCallback(async (
+    completedSession: WorkoutSession,
+    linkedWorkoutId: string | null,
+    capturedEpoch: number,
+  ): Promise<WorkoutSession | null> => {
+    if (finishingRef.current) return null;
+    finishingRef.current = true;
+    try {
+      const result = await completeWorkoutAtomically({
+        session: completedSession,
+        linkedWorkoutId,
+        fallbackTimer: restTimerRef.current,
+        database: db,
+      });
+
+      if (capturedEpoch !== mutationEpochRef.current) {
+        return null;
+      }
+
+      pendingCompletionRef.current = null;
+      const nextSessions = [
+        result.session,
+        ...sessionsRef.current.filter((item) => item.id !== result.session.id),
+      ];
+      sessionsRef.current = nextSessions;
+      workoutsRef.current = result.workouts;
+      activeWorkoutRef.current = null;
+      restTimerRef.current = result.clearedTimer;
+
+      setSessionsState(nextSessions);
+      setWorkoutsState(result.workouts);
+      setActiveWorkoutState(null);
+      onHydrateTimerRef.current?.(result.clearedTimer);
+      setRecoveryNotice(null);
+
+      failedSlicesRef.current.delete('sessions');
+      failedSlicesRef.current.delete('workouts');
+      failedSlicesRef.current.delete('activeWorkout');
+      failedSlicesRef.current.delete('restTimer');
       refreshAutosaveStatus();
-      return;
+
+      return result.session;
+    } catch {
+      if (capturedEpoch === mutationEpochRef.current) {
+        pendingCompletionRef.current = {
+          epoch: capturedEpoch,
+          session: completedSession,
+          linkedWorkoutId,
+        };
+        setPersistError(
+          'Could not complete workout: database write failed. Your active workout is still intact. Tap Retry or Save & finish again.',
+        );
+      }
+      refreshAutosaveStatus();
+      return null;
+    } finally {
+      finishingRef.current = false;
+    }
+  }, [refreshAutosaveStatus]);
+
+  const retryPendingWrites = useCallback(async (): Promise<WorkoutSession | null> => {
+    const slices = [...failedSlicesRef.current];
+    const pendingCompletion = pendingCompletionRef.current;
+    if (slices.length === 0 && !pendingCompletion) {
+      refreshAutosaveStatus();
+      return null;
     }
 
     setRetryingSave(true);
     const capturedEpoch = mutationEpochRef.current;
+    let retriedSession: WorkoutSession | null = null;
     try {
       for (const slice of slices) {
         try {
@@ -140,17 +254,30 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
             failedSlicesRef.current.delete(slice);
           }
         } catch {
-          if (capturedEpoch === mutationEpochRef.current) {
+          if (capturedEpoch === mutationEpochRef.current && pendingCompletionRef.current === null) {
             failedSlicesRef.current.add(slice);
             setPersistError('Retry failed: IndexedDB is still unable to save changes.');
           }
         }
       }
+
+      if (
+        pendingCompletion
+        && capturedEpoch === mutationEpochRef.current
+        && pendingCompletion.epoch === capturedEpoch
+      ) {
+        retriedSession = await executeAtomicCompletion(
+          pendingCompletion.session,
+          pendingCompletion.linkedWorkoutId,
+          capturedEpoch,
+        );
+      }
     } finally {
       setRetryingSave(false);
       refreshAutosaveStatus();
     }
-  }, [persistSliceTask, refreshAutosaveStatus]);
+    return retriedSession;
+  }, [executeAtomicCompletion, persistSliceTask, refreshAutosaveStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,7 +330,37 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
 
     return () => {
       cancelled = true;
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
     };
+  }, []);
+
+  const dismissUndo = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    undoToastRef.current = null;
+    setUndoToast(null);
+  }, []);
+
+  const pushUndo = useCallback((action: UndoAction) => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    const toast: UndoToastState = {
+      id: createUniqueId('undo'),
+      epoch: mutationEpochRef.current,
+      action,
+    };
+    undoToastRef.current = toast;
+    setUndoToast(toast);
+    undoTimerRef.current = window.setTimeout(() => {
+      undoTimerRef.current = null;
+      undoToastRef.current = null;
+      setUndoToast(null);
+    }, 8000);
   }, []);
 
   const setWorkouts = useCallback((updater: Workout[] | ((current: Workout[]) => Workout[])) => {
@@ -274,11 +431,19 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
   }, [enqueuePersist]);
 
   const deleteRoutine = useCallback((id: string) => {
+    const removed = routinesRef.current.find((routine) => routine.id === id);
     const next = routinesRef.current.filter((routine) => routine.id !== id);
     routinesRef.current = next;
     setRoutinesState(next);
     enqueuePersist('routines', () => saveRoutinesToDb(next, db));
-  }, [enqueuePersist]);
+    if (removed) {
+      pushUndo({
+        kind: 'delete-routine',
+        label: `Deleted routine "${removed.name}"`,
+        routine: removed,
+      });
+    }
+  }, [enqueuePersist, pushUndo]);
 
   const duplicateRoutine = useCallback((id: string): Routine | null => {
     const source = routinesRef.current.find((routine) => routine.id === id);
@@ -303,10 +468,12 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
 
   const discardActiveWorkout = useCallback(() => {
     activeWorkoutRef.current = null;
+    pendingCompletionRef.current = null;
     setActiveWorkoutState(null);
     setRecoveryNotice(null);
+    refreshAutosaveStatus();
     enqueuePersist('activeWorkout', () => saveActiveWorkoutToDb(null, db));
-  }, [enqueuePersist]);
+  }, [enqueuePersist, refreshAutosaveStatus]);
 
   const persistRestTimer = useCallback((timer: RestTimerState) => {
     restTimerRef.current = timer;
@@ -317,56 +484,22 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
     const current = activeWorkoutRef.current;
     if (!current || finishingRef.current) return null;
 
-    finishingRef.current = true;
-    try {
-      const completed = finalizeActiveWorkout({ ...current, notes });
-      const result = await completeWorkoutAtomically({
-        session: completed,
-        linkedWorkoutId: current.linkedWorkoutId,
-        fallbackTimer: restTimerRef.current,
-        database: db,
-      });
-
-      const nextSessions = [
-        result.session,
-        ...sessionsRef.current.filter((item) => item.id !== result.session.id),
-      ];
-      sessionsRef.current = nextSessions;
-      workoutsRef.current = result.workouts;
-      activeWorkoutRef.current = null;
-      restTimerRef.current = result.clearedTimer;
-
-      setSessionsState(nextSessions);
-      setWorkoutsState(result.workouts);
-      setActiveWorkoutState(null);
-      onHydrateTimerRef.current?.(result.clearedTimer);
-      setRecoveryNotice(null);
-
-      failedSlicesRef.current.delete('sessions');
-      failedSlicesRef.current.delete('workouts');
-      failedSlicesRef.current.delete('activeWorkout');
-      failedSlicesRef.current.delete('restTimer');
-      refreshAutosaveStatus();
-
-      return result.session;
-    } catch {
-      failedSlicesRef.current.add('sessions');
-      setPersistError('Could not complete workout: database write failed. Your active workout is still intact.');
-      refreshAutosaveStatus();
-      return null;
-    } finally {
-      finishingRef.current = false;
-    }
-  }, [refreshAutosaveStatus]);
+    const capturedEpoch = mutationEpochRef.current;
+    const completed = finalizeActiveWorkout({ ...current, notes });
+    return executeAtomicCompletion(completed, current.linkedWorkoutId ?? null, capturedEpoch);
+  }, [executeAtomicCompletion]);
 
   const exportBackup = useCallback((): Promise<LiftLogBackup> => {
     return createBackupPayload(db);
   }, []);
 
   const restoreBackup = useCallback(async (backup: LiftLogBackup, mode: RestoreMode): Promise<RestoreResult> => {
+    dismissUndo();
     const result = await restoreBackupToDb(backup, mode, db);
     mutationEpochRef.current += 1;
     failedSlicesRef.current.clear();
+    pendingCompletionRef.current = null;
+    dismissUndo();
 
     workoutsRef.current = result.snapshot.workouts;
     customExercisesRef.current = result.snapshot.customExercises;
@@ -389,13 +522,16 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
     setPersistError(null);
     setAutosaveStatus('saved');
     return result;
-  }, []);
+  }, [dismissUndo]);
 
   const rerunMigration = useCallback(async (): Promise<MigrationReport> => {
+    dismissUndo();
     const report = await migrateLocalStorageToIndexedDb(db, { force: true });
     const latest = await runDbTask(db, () => readAllFromDatabase(db));
     mutationEpochRef.current += 1;
     failedSlicesRef.current.clear();
+    pendingCompletionRef.current = null;
+    dismissUndo();
 
     workoutsRef.current = latest.workouts;
     customExercisesRef.current = latest.customExercises;
@@ -414,9 +550,285 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
     setPersistError(null);
     setAutosaveStatus('saved');
     return report;
-  }, []);
+  }, [dismissUndo]);
 
   const createWorkoutRecordId = useCallback(() => createUniqueId('workout'), []);
+
+  const deleteWorkoutRecord = useCallback(async (workoutId: string) => {
+    const targetWorkout = workoutsRef.current.find((w) => w.id === workoutId) ?? null;
+    if (!targetWorkout) return;
+    const targetSession = targetWorkout.sessionId
+      ? sessionsRef.current.find((s) => s.id === targetWorkout.sessionId) ?? null
+      : null;
+
+    const nextWorkouts = workoutsRef.current.filter((w) => w.id !== workoutId);
+    const nextSessions = targetSession
+      ? sessionsRef.current.filter((s) => s.id !== targetSession.id)
+      : sessionsRef.current;
+
+    workoutsRef.current = nextWorkouts;
+    sessionsRef.current = nextSessions;
+    setWorkoutsState(nextWorkouts);
+    setSessionsState(nextSessions);
+
+    const workoutLabel = targetWorkout.type === 'Custom'
+      ? targetWorkout.customName || 'Custom workout'
+      : targetWorkout.type;
+    pushUndo({
+      kind: 'delete-workout',
+      label: `Deleted "${workoutLabel}"`,
+      workout: targetWorkout,
+      session: targetSession,
+    });
+
+    try {
+      await deleteWorkoutAndSessionAtomically({
+        workoutId,
+        sessionId: targetSession?.id,
+        database: db,
+      });
+      failedSlicesRef.current.delete('workouts');
+      if (targetSession) failedSlicesRef.current.delete('sessions');
+      refreshAutosaveStatus();
+    } catch {
+      failedSlicesRef.current.add('workouts');
+      if (targetSession) failedSlicesRef.current.add('sessions');
+      setPersistError('Could not delete workout from IndexedDB. Tap Retry to sync.');
+      refreshAutosaveStatus();
+    }
+  }, [pushUndo, refreshAutosaveStatus]);
+
+  const deleteCompletedSession = useCallback(async (sessionId: string) => {
+    const targetSession = sessionsRef.current.find((s) => s.id === sessionId) ?? null;
+    const targetWorkout = workoutsRef.current.find((w) => w.sessionId === sessionId) ?? null;
+    if (!targetSession && !targetWorkout) return;
+
+    const nextSessions = sessionsRef.current.filter((s) => s.id !== sessionId);
+    const nextWorkouts = workoutsRef.current.filter((w) => w.sessionId !== sessionId);
+    sessionsRef.current = nextSessions;
+    workoutsRef.current = nextWorkouts;
+    setSessionsState(nextSessions);
+    setWorkoutsState(nextWorkouts);
+
+    pushUndo({
+      kind: 'delete-workout',
+      label: `Deleted "${targetSession?.routineName ?? targetWorkout?.customName ?? 'workout'}"`,
+      workout: targetWorkout,
+      session: targetSession,
+    });
+
+    try {
+      await deleteWorkoutAndSessionAtomically({
+        workoutId: targetWorkout?.id,
+        sessionId,
+        database: db,
+      });
+      failedSlicesRef.current.delete('sessions');
+      failedSlicesRef.current.delete('workouts');
+      refreshAutosaveStatus();
+    } catch {
+      failedSlicesRef.current.add('sessions');
+      failedSlicesRef.current.add('workouts');
+      setPersistError('Could not delete workout session from IndexedDB. Tap Retry to sync.');
+      refreshAutosaveStatus();
+    }
+  }, [pushUndo, refreshAutosaveStatus]);
+
+  const updateCompletedSession = useCallback(async (updated: WorkoutSession): Promise<WorkoutSession | null> => {
+    try {
+      const result = await updateCompletedSessionAtomically(updated, db);
+      const nextSessions = sessionsRef.current
+        .map((s) => (s.id === result.session.id ? result.session : s))
+        .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+      sessionsRef.current = nextSessions;
+      workoutsRef.current = result.workouts;
+      setSessionsState(nextSessions);
+      setWorkoutsState(result.workouts);
+      failedSlicesRef.current.delete('sessions');
+      failedSlicesRef.current.delete('workouts');
+      refreshAutosaveStatus();
+      return result.session;
+    } catch {
+      failedSlicesRef.current.add('sessions');
+      failedSlicesRef.current.add('workouts');
+      setPersistError('Could not update historical workout in IndexedDB. Tap Retry to sync.');
+      refreshAutosaveStatus();
+      return null;
+    }
+  }, [refreshAutosaveStatus]);
+
+  const duplicateWorkoutRecord = useCallback(async (
+    params: { workout?: Workout | null; session?: WorkoutSession | null; targetDate: string; status?: 'completed' | 'planned' },
+  ): Promise<{ workout: Workout; session: WorkoutSession | null }> => {
+    const nowIso = new Date().toISOString();
+    const { workout, session, targetDate } = params;
+    const targetStatus = params.status ?? (session ? 'completed' : (workout?.status ?? 'planned'));
+
+    let clonedSession: WorkoutSession | null = null;
+    if (session && targetStatus === 'completed') {
+      clonedSession = {
+        ...session,
+        id: createSessionId(),
+        date: targetDate,
+        startedAt: nowIso,
+        completedAt: nowIso,
+        exercises: session.exercises.map((ex) => ({
+          ...ex,
+          id: createSessionExerciseId(),
+          sets: ex.sets.map((s) => ({
+            ...s,
+            id: createLoggedSetId(),
+          })),
+        })),
+      };
+    }
+
+    const baseType = workout?.type
+      ?? session?.workoutType
+      ?? 'Custom';
+    const baseCustomName = baseType === 'Custom'
+      ? (workout?.customName ?? session?.routineName ?? 'Custom workout')
+      : null;
+
+    const clonedWorkout: Workout = {
+      id: createWorkoutRecordId(),
+      date: targetDate,
+      type: baseType,
+      customName: baseCustomName,
+      status: targetStatus,
+      notes: workout?.notes ?? session?.notes ?? '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      sessionId: clonedSession ? clonedSession.id : undefined,
+      routineId: workout?.routineId ?? session?.routineId,
+      durationSeconds: clonedSession ? clonedSession.durationSeconds : workout?.durationSeconds,
+      exerciseCount: clonedSession
+        ? clonedSession.exercises.filter((ex) => !ex.skipped && ex.sets.some((s) => s.completed)).length
+        : workout?.exerciseCount,
+      completedSetCount: clonedSession
+        ? clonedSession.exercises.reduce((sum, ex) => sum + (ex.skipped ? 0 : ex.sets.filter((s) => s.completed).length), 0)
+        : workout?.completedSetCount,
+    };
+
+    const nextWorkouts = [...workoutsRef.current, clonedWorkout];
+    workoutsRef.current = nextWorkouts;
+    setWorkoutsState(nextWorkouts);
+
+    if (clonedSession) {
+      const nextSessions = [clonedSession, ...sessionsRef.current];
+      sessionsRef.current = nextSessions;
+      setSessionsState(nextSessions);
+    }
+
+    try {
+      await restoreWorkoutAndSessionAtomically({
+        workout: clonedWorkout,
+        session: clonedSession,
+        database: db,
+      });
+      failedSlicesRef.current.delete('workouts');
+      if (clonedSession) failedSlicesRef.current.delete('sessions');
+      refreshAutosaveStatus();
+    } catch {
+      failedSlicesRef.current.add('workouts');
+      if (clonedSession) failedSlicesRef.current.add('sessions');
+      setPersistError('Could not save duplicated workout to IndexedDB. Tap Retry to sync.');
+      refreshAutosaveStatus();
+    }
+
+    return { workout: clonedWorkout, session: clonedSession };
+  }, [createWorkoutRecordId, refreshAutosaveStatus]);
+
+  const performUndo = useCallback(async () => {
+    const currentToast = undoToastRef.current ?? undoToast;
+    if (!currentToast) return;
+    if (currentToast.epoch !== mutationEpochRef.current) {
+      dismissUndo();
+      return;
+    }
+    const { action, epoch: capturedEpoch } = currentToast;
+    dismissUndo();
+
+    if (action.kind === 'delete-workout') {
+      const restoredWorkouts = action.workout && !workoutsRef.current.some((w) => w.id === action.workout?.id)
+        ? [...workoutsRef.current, action.workout].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        : workoutsRef.current;
+      const restoredSessions = action.session && !sessionsRef.current.some((s) => s.id === action.session?.id)
+        ? [action.session, ...sessionsRef.current].sort((a, b) => b.completedAt.localeCompare(a.completedAt))
+        : sessionsRef.current;
+
+      workoutsRef.current = restoredWorkouts;
+      sessionsRef.current = restoredSessions;
+      setWorkoutsState(restoredWorkouts);
+      setSessionsState(restoredSessions);
+
+      try {
+        await restoreWorkoutAndSessionAtomically({
+          workout: action.workout,
+          session: action.session,
+          database: db,
+        });
+        if (capturedEpoch !== mutationEpochRef.current) return;
+        failedSlicesRef.current.delete('workouts');
+        if (action.session) failedSlicesRef.current.delete('sessions');
+        refreshAutosaveStatus();
+      } catch {
+        if (capturedEpoch !== mutationEpochRef.current) return;
+        failedSlicesRef.current.add('workouts');
+        if (action.session) failedSlicesRef.current.add('sessions');
+        if (pendingCompletionRef.current === null) {
+          setPersistError('Could not restore deleted workout to IndexedDB. Tap Retry to sync.');
+        }
+        refreshAutosaveStatus();
+      }
+      return;
+    }
+
+    if (action.kind === 'delete-routine') {
+      if (!routinesRef.current.some((r) => r.id === action.routine.id)) {
+        const next = [...routinesRef.current, action.routine].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        routinesRef.current = next;
+        setRoutinesState(next);
+        enqueuePersist('routines', () => saveRoutinesToDb(next, db));
+      }
+      return;
+    }
+
+    if (action.kind === 'active-remove-set') {
+      const current = activeWorkoutRef.current;
+      if (!current || current.id !== action.activeWorkoutId) return;
+      const next: ActiveWorkoutSession = {
+        ...current,
+        exercises: current.exercises.map((ex) => {
+          if (ex.id !== action.exerciseId) return ex;
+          if (ex.sets.some((s) => s.id === action.set.id)) return ex;
+          const idx = Math.max(0, Math.min(action.index, ex.sets.length));
+          const sets = [...ex.sets.slice(0, idx), action.set, ...ex.sets.slice(idx)];
+          return { ...ex, sets };
+        }),
+      };
+      activeWorkoutRef.current = next;
+      setActiveWorkoutState(next);
+      enqueuePersist('activeWorkout', () => saveActiveWorkoutToDb(next, db));
+      return;
+    }
+
+    if (action.kind === 'active-remove-exercise') {
+      const current = activeWorkoutRef.current;
+      if (!current || current.id !== action.activeWorkoutId) return;
+      if (current.exercises.some((ex) => ex.id === action.exercise.id)) return;
+      const idx = Math.max(0, Math.min(action.index, current.exercises.length));
+      const exercises = [...current.exercises.slice(0, idx), action.exercise, ...current.exercises.slice(idx)];
+      const next: ActiveWorkoutSession = {
+        ...current,
+        exercises,
+        currentExerciseIndex: idx,
+      };
+      activeWorkoutRef.current = next;
+      setActiveWorkoutState(next);
+      enqueuePersist('activeWorkout', () => saveActiveWorkoutToDb(next, db));
+    }
+  }, [dismissUndo, enqueuePersist, refreshAutosaveStatus, undoToast]);
 
   return {
     hydrated,
@@ -428,9 +840,15 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
     migrationReport,
     recoveryNotice,
     dismissRecoveryNotice: () => setRecoveryNotice(null),
+    undoToast,
+    pushUndo,
+    performUndo,
+    dismissUndo,
     workouts,
     setWorkouts,
     createWorkoutRecordId,
+    deleteWorkoutRecord,
+    duplicateWorkoutRecord,
     customExercises,
     addExercise,
     updateExercise,
@@ -441,6 +859,8 @@ export function useLiftLogStore(onHydrateTimer?: (timer: RestTimerState) => void
     deleteRoutine,
     duplicateRoutine,
     sessions,
+    deleteCompletedSession,
+    updateCompletedSession,
     activeWorkout,
     setActiveWorkout,
     finishActiveWorkout,

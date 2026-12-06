@@ -1,5 +1,42 @@
 # Changelog
 
+## Version 10.1.0 – Independent Audit Fixes
+
+### Fixed
+- **Historical Session Edit Synchronization & Validation (`src/utils/sessionStorage.ts`, `src/db/repositories.ts`, `src/components/workout/SessionEditModal.tsx`)**:
+  - Updated `syncCompletedSessionToWorkouts` (`syncTitleAndNotes: true` for historical edits) so edited `routineName` updates linked Diary `Workout` `type` (`Push`/`Pull`/`Legs` or `Custom` + `customName`) and cleared `notes` (`""`) update directly while preserving unrelated fields
+  - Added strict weight (`0–2000 kg`) and integer reps (`0–999`) validation with inline alerts, blur restoration to the previous valid value, and submit blocking in `SessionEditModal`
+- **Progress Analytics Filter Synchronization (`src/components/analytics/ProgressAnalytics.tsx`)**:
+  - Kept `selectedExerciseId` strictly synchronized with `filteredOptions` across search & muscle-group changes, reset exercise-specific weight selections cleanly on switch, and displayed `"No logged exercises match your filter."` without falling back to unfiltered exercises
+- **Dashboard Completed Workout Counting (`src/utils/analytics.ts`)**:
+  - Added `getEffectiveCompletedRecords` shared between `buildDashboardSummary` and `buildActivityHeatmap` so sessions linked to `'planned'` Diary workouts are excluded from completed stats/heatmap, duplicate links to the same `sessionId` are counted once, future-dated completed workouts are excluded from `workoutsThisMonth`, and Monday-based weekly boundaries stay consistent
+- **Undo Clearing & Failed Completion Retry (`src/hooks/useLiftLogStore.ts`, `src/App.tsx`)**:
+  - Cleared pending `UndoToast` when `restoreBackup` or `rerunMigration` runs and enforced epoch checks inside `performUndo` so stale undo callbacks cannot mutate a newly restored database
+  - Added dedicated `pendingCompletionRef` tracking for failed `completeWorkoutAtomically` calls so unrelated collection writes never mask completion failure, and made `retryPendingWrites` genuinely retry atomic completion without duplicates
+
+### Changed / Polish
+- Added `Escape`-key closing to `WorkoutForm.tsx`, `SessionEditModal.tsx`, and `DuplicateWorkoutModal.tsx`
+- Updated Diary delete confirmation copy in `src/App.tsx` to inform users that Undo is available immediately after deletion
+- Replaced the hardcoded SVG gradient ID in `TrendChart.tsx` with `React.useId()`
+- Added regression tests in `tests/v101AuditFixes.test.tsx`
+
+## Version 10.0.0 – Analytics, Dashboard & UX Upgrade (Phases 8–10 Complete)
+
+### Added
+- **Phase 8 — Progressive Overload Analytics (`src/utils/analytics.ts`, `src/components/analytics/ProgressAnalytics.tsx`, `src/components/analytics/TrendChart.tsx`)**:
+  - Replaced the Progress placeholder with interactive exercise-level analytics featuring search, muscle-group filter, exercise selector, and date-range presets (`30D`, `90D`, `6M`, `1Y`, `All`)
+  - Implemented Weight progression, Repetition progression (including **Reps at specific weight** filter), Working vs Warm-up training volume, and Epley Estimated 1RM (`weight * (1 + reps / 30)` on weighted working sets between 1 and 12 reps)
+  - Added non-duplicating PR calculation (`Max Weight`, `Best Est. 1RM`, `Best Volume`, `Max Reps`) derived dynamically from completed `WorkoutSession` records so historical edits/deletions recalculate automatically
+  - Added side-by-side **Exercise Comparison** tab with a weighted-set comparability safeguard
+- **Phase 9 — Home Dashboard Expansion (`src/components/dashboard/DashboardHome.tsx`)**:
+  - Upgraded the Home tab with quick actions (`Quick-add workout`, `New routine`, `Open diary`), 4 overview cards (Completed, This week, This month, Avg / week 4W), 12-week training consistency heatmap + weekly streak, Weekly/Monthly volume bar trends, muscle group working-set distribution bars, clickable Recent PRs, and clickable Recent activity
+- **Phase 10 — UX Improvements (`Calendar.tsx`, `RoutineList.tsx`, `WorkoutCard.tsx`, `WorkoutSummary.tsx`, `SessionEditModal.tsx`, `DuplicateWorkoutModal.tsx`, `UndoToast.tsx`, `useLiftLogStore.ts`, `repositories.ts`, `App.tsx`)**:
+  - Added Month/Year dropdown pickers, monthly completed/planned counts, and a `Today` jump button to `Calendar.tsx`
+  - Added multi-criteria search & filter panels for **Diary / Workout History** (query across titles/notes/exercise names, workout type, status, muscle group, date range) and **Routines** (search + muscle group)
+  - Added **Edit**, **Duplicate**, and **Delete** workflows for historical completed sessions (`SessionEditModal`, `DuplicateWorkoutModal`) synced atomically across IndexedDB `sessions` and `workouts` tables
+  - Added a scoped **Undo** toast (`UndoToast.tsx`) for deleted workouts/sessions, deleted routines, and active-workout set/exercise removals
+- **V10 Automated Tests (`tests/v10AnalyticsAndUx.test.tsx`)**: added unit and integration tests for Epley 1RM, warm-up vs working separation, PR deduplication, historical recalculation, comparison safeguard, dashboard/heatmap calculations, store Undo & duplication flows, and Phase 8–10 UI components
+
 ## Version 7.1.0 – Audit-Driven Bug Fixes & Reliability Release
 
 ### Fixed

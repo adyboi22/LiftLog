@@ -7,9 +7,10 @@ import {
   Layers,
   Pencil,
   Play,
+  Search,
   Trash2,
 } from 'lucide-react';
-import type { Exercise } from '../../types/exercise';
+import { MUSCLE_GROUPS, type Exercise, type MuscleGroup } from '../../types/exercise';
 import type { Routine, RoutineFormData } from '../../types/routine';
 import type { WorkoutSession } from '../../types/session';
 import { findLastSessionForRoutine } from '../../utils/sessionStorage';
@@ -49,11 +50,36 @@ export default function RoutineList({
   const [formState, setFormState] = useState<FormState>({ mode: 'closed' });
   const [deleteTarget, setDeleteTarget] = useState<Routine | null>(null);
   const [startErrorId, setStartErrorId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [muscleFilter, setMuscleFilter] = useState<MuscleGroup | 'All'>('All');
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((ex) => [ex.id, ex])),
     [allExercises],
   );
+
+  const filteredRoutines = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return routines.filter((routine) => {
+      if (muscleFilter !== 'All') {
+        const hasMuscle = routine.exercises.some((item) => {
+          const m = exerciseMap.get(item.exerciseId)?.muscleGroup ?? item.muscleGroupSnapshot;
+          return m === muscleFilter;
+        });
+        if (!hasMuscle) return false;
+      }
+      if (q) {
+        const inName = routine.name.toLowerCase().includes(q);
+        const inNotes = routine.notes.toLowerCase().includes(q);
+        const inExercises = routine.exercises.some((item) => {
+          const exName = exerciseMap.get(item.exerciseId)?.name ?? item.nameSnapshot;
+          return exName.toLowerCase().includes(q);
+        });
+        if (!inName && !inNotes && !inExercises) return false;
+      }
+      return true;
+    });
+  }, [routines, searchQuery, muscleFilter, exerciseMap]);
 
   function handleSave(data: RoutineFormData) {
     if (formState.mode === 'edit') {
@@ -78,7 +104,9 @@ export default function RoutineList({
     <>
       <div className="library-toolbar">
         <p className="exercise-count">
-          {routines.length} {routines.length === 1 ? 'routine' : 'routines'}
+          {filteredRoutines.length === routines.length
+            ? `${routines.length} ${routines.length === 1 ? 'routine' : 'routines'}`
+            : `${filteredRoutines.length} of ${routines.length} routines`}
         </p>
         <button
           type="button"
@@ -88,6 +116,31 @@ export default function RoutineList({
           <CirclePlus size={16} /> New routine
         </button>
       </div>
+
+      {routines.length > 0 && (
+        <div className="filter-search-row routine-filter-bar">
+          <div className="search-input-wrap">
+            <Search size={14} />
+            <input
+              type="search"
+              aria-label="Search routines"
+              placeholder="Search routines or exercises…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <select
+            aria-label="Filter routines by muscle group"
+            value={muscleFilter}
+            onChange={(e) => setMuscleFilter(e.target.value as MuscleGroup | 'All')}
+          >
+            <option value="All">All muscles</option>
+            {MUSCLE_GROUPS.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {routines.length === 0 ? (
         <div className="empty-day">
@@ -102,9 +155,25 @@ export default function RoutineList({
             <CirclePlus size={15} /> Create first routine
           </button>
         </div>
+      ) : filteredRoutines.length === 0 ? (
+        <div className="empty-day">
+          <div className="empty-symbol"><Search size={20} /></div>
+          <strong>No routines match your filter</strong>
+          <p>Try clearing the search query or choosing a different muscle group.</p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setSearchQuery('');
+              setMuscleFilter('All');
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
       ) : (
         <div className="workout-list routine-list">
-          {routines.map((routine) => {
+          {filteredRoutines.map((routine) => {
             const totalSets = routine.exercises.reduce((sum, item) => sum + item.targetSets, 0);
             const missingCount = routine.exercises.filter((item) => !exerciseMap.has(item.exerciseId)).length;
             const isEmpty = routine.exercises.length === 0;

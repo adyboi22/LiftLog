@@ -303,3 +303,76 @@ export function completeWorkoutAtomically(params: {
     );
   });
 }
+
+export function updateCompletedSessionAtomically(
+  session: WorkoutSession,
+  database: LiftLogDatabase = db,
+): Promise<{ session: WorkoutSession; workouts: Workout[] }> {
+  return runDbTask(database, () =>
+    database.transaction('rw', [database.sessions, database.workouts], async () => {
+      await database.sessions.put(session);
+      const currentWorkouts = await database.workouts.toArray();
+      const nextWorkouts = syncCompletedSessionToWorkouts(currentWorkouts, session, undefined, {
+        syncTitleAndNotes: true,
+      });
+      await applyCollectionDiffInTx(database.workouts, nextWorkouts);
+      return {
+        session,
+        workouts: [...nextWorkouts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      };
+    }),
+  );
+}
+
+export function deleteWorkoutAndSessionAtomically(
+  params: { workoutId?: string; sessionId?: string; database?: LiftLogDatabase },
+): Promise<{ workouts: Workout[]; sessions: WorkoutSession[] }> {
+  const database = params.database ?? db;
+  return runDbTask(database, () =>
+    database.transaction('rw', [database.workouts, database.sessions], async () => {
+      if (params.workoutId) {
+        await database.workouts.delete(params.workoutId);
+      }
+      if (params.sessionId) {
+        await database.sessions.delete(params.sessionId);
+        // Remove any diary rows linked specifically to that deleted sessionId
+        const linked = await database.workouts.filter((w) => w.sessionId === params.sessionId).toArray();
+        if (linked.length > 0) {
+          await database.workouts.bulkDelete(linked.map((w) => w.id));
+        }
+      }
+      const [workouts, sessions] = await Promise.all([
+        database.workouts.toArray(),
+        database.sessions.toArray(),
+      ]);
+      return {
+        workouts: workouts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        sessions: sessions.sort((a, b) => b.completedAt.localeCompare(a.completedAt)),
+      };
+    }),
+  );
+}
+
+export function restoreWorkoutAndSessionAtomically(
+  params: { workout?: Workout | null; session?: WorkoutSession | null; database?: LiftLogDatabase },
+): Promise<{ workouts: Workout[]; sessions: WorkoutSession[] }> {
+  const database = params.database ?? db;
+  return runDbTask(database, () =>
+    database.transaction('rw', [database.workouts, database.sessions], async () => {
+      if (params.workout) {
+        await database.workouts.put(params.workout);
+      }
+      if (params.session) {
+        await database.sessions.put(params.session);
+      }
+      const [workouts, sessions] = await Promise.all([
+        database.workouts.toArray(),
+        database.sessions.toArray(),
+      ]);
+      return {
+        workouts: workouts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        sessions: sessions.sort((a, b) => b.completedAt.localeCompare(a.completedAt)),
+      };
+    }),
+  );
+}

@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Award, CheckCircle2, Clock, Dumbbell, SkipForward, StickyNote, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Award, CheckCircle2, Clock, Copy, Dumbbell, Pencil, SkipForward, StickyNote, Trash2, X } from 'lucide-react';
 import type { WorkoutSession } from '../../types/session';
 import { formatLongDate } from '../../utils/date';
 import { formatDuration, formatRestDuration, getSessionStats } from '../../utils/sessionStorage';
@@ -7,9 +7,19 @@ import { formatDuration, formatRestDuration, getSessionStats } from '../../utils
 interface WorkoutSummaryProps {
   session: WorkoutSession;
   onClose: () => void;
+  onEditSession?: (session: WorkoutSession) => void;
+  onDuplicateSession?: (session: WorkoutSession) => void;
+  onDeleteSession?: (session: WorkoutSession) => void;
 }
 
-export default function WorkoutSummary({ session, onClose }: WorkoutSummaryProps) {
+export default function WorkoutSummary({
+  session,
+  onClose,
+  onEditSession,
+  onDuplicateSession,
+  onDeleteSession,
+}: WorkoutSummaryProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose();
@@ -157,11 +167,44 @@ export default function WorkoutSummary({ session, onClose }: WorkoutSummaryProps
           </div>
         )}
 
-        <div className="form-actions">
-          <button type="button" className="primary-button" onClick={onClose}>
-            Done
-          </button>
-        </div>
+        {confirmDelete ? (
+          <div className="summary-delete-confirm">
+            <span>Delete this workout log? Analytics and PRs will recalculate automatically.</span>
+            <div className="form-actions">
+              <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                onClick={() => onDeleteSession?.(session)}
+              >
+                <Trash2 size={14} /> Confirm delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="form-actions summary-footer-actions">
+            {onDeleteSession && (
+              <button type="button" className="danger-button" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={14} /> Delete
+              </button>
+            )}
+            {onDuplicateSession && (
+              <button type="button" className="secondary-button" onClick={() => onDuplicateSession(session)}>
+                <Copy size={14} /> Duplicate
+              </button>
+            )}
+            {onEditSession && (
+              <button type="button" className="secondary-button" onClick={() => onEditSession(session)}>
+                <Pencil size={14} /> Edit
+              </button>
+            )}
+            <button type="button" className="primary-button" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

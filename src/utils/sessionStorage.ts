@@ -622,6 +622,15 @@ export function getSessionStats(session: Pick<WorkoutSession, 'exercises'>) {
   };
 }
 
+function resolveDiaryTitleFields(routineName: string): { type: WorkoutType; customName: string | null } {
+  const trimmed = routineName.trim();
+  const normalized = trimmed.toLowerCase();
+  if (normalized === 'push') return { type: 'Push', customName: null };
+  if (normalized === 'pull') return { type: 'Pull', customName: null };
+  if (normalized === 'legs') return { type: 'Legs', customName: null };
+  return { type: 'Custom', customName: trimmed };
+}
+
 /**
  * Integrates a completed workout session into `liftlog_workouts` without creating duplicates:
  * 1. Updates an existing entry with matching `sessionId`.
@@ -633,16 +642,28 @@ export function syncCompletedSessionToWorkouts(
   workouts: Workout[],
   session: WorkoutSession,
   linkedWorkoutId?: string | null,
+  options?: { syncTitleAndNotes?: boolean },
 ): Workout[] {
   const stats = getSessionStats(session);
   const now = session.completedAt;
+  const syncTitleAndNotes = Boolean(options?.syncTitleAndNotes);
+  const titleFields = resolveDiaryTitleFields(session.routineName);
 
   const buildUpdate = (existing: Workout): Workout => ({
     ...existing,
     date: session.date,
     status: 'completed',
-    notes: session.notes || existing.notes,
-    updatedAt: now,
+    ...(syncTitleAndNotes
+      ? {
+          type: titleFields.type,
+          customName: titleFields.customName,
+          notes: session.notes,
+          updatedAt: new Date().toISOString(),
+        }
+      : {
+          notes: session.notes || existing.notes,
+          updatedAt: now,
+        }),
     sessionId: session.id,
     routineId: session.routineId,
     durationSeconds: session.durationSeconds,

@@ -1,13 +1,15 @@
-import { Check, FileText, History, Pencil, Trash2 } from 'lucide-react';
+import { Check, Copy, FileText, History, Pencil, Trash2 } from 'lucide-react';
 import type { Workout } from '../../types/workout';
 import { formatDuration } from '../../utils/sessionStorage';
 
 interface WorkoutCardProps {
   workout: Workout;
+  showDate?: boolean;
   hasSummary?: boolean;
   canRepeatLast?: boolean;
   onViewSummary?: (workout: Workout) => void;
   onSameAsLastTime?: (workout: Workout) => void;
+  onDuplicate?: (workout: Workout) => void;
   onEdit: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
   onToggleStatus: (workout: Workout) => void;
@@ -15,10 +17,12 @@ interface WorkoutCardProps {
 
 export default function WorkoutCard({
   workout,
+  showDate = false,
   hasSummary = false,
   canRepeatLast = false,
   onViewSummary,
   onSameAsLastTime,
+  onDuplicate,
   onEdit,
   onDelete,
   onToggleStatus,
@@ -32,7 +36,10 @@ export default function WorkoutCard({
       </div>
       <div className="workout-info">
         <div className="workout-title-row">
-          <strong>{title}</strong>
+          <div>
+            <strong>{title}</strong>
+            {showDate && <span className="workout-date-chip">{workout.date}</span>}
+          </div>
           <span className={`status-pill ${workout.status}`}>{workout.status}</span>
         </div>
         {hasStats && (
@@ -56,6 +63,11 @@ export default function WorkoutCard({
           {canRepeatLast && onSameAsLastTime && (
             <button className="text-action complete-action" onClick={() => onSameAsLastTime(workout)}>
               <History size={14} /> Same as last time
+            </button>
+          )}
+          {onDuplicate && (
+            <button className="text-action" onClick={() => onDuplicate(workout)}>
+              <Copy size={14} /> Duplicate
             </button>
           )}
           <button className="text-action" onClick={() => onEdit(workout)}><Pencil size={14} /> Edit</button>

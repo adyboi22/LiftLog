@@ -25,6 +25,14 @@ export default function WorkoutForm({ date, workout, onSave, onClose }: WorkoutF
     setWorkoutDate(workout?.date ?? date);
   }, [workout, date]);
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isValidDateKey(workoutDate)) return;
