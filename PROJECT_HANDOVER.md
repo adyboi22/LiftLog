@@ -1,217 +1,203 @@
 # LiftLog – Project Handover
 
-Last updated for **Version 3.0.0 (Exercise Library)**.
+Last updated for **Version 4.1.0 (Workout Engine Completion)**.
 
 ## 1. Project overview
 
-LiftLog is a personal workout tracking app. It is a client-side single-page app with no backend: all data is stored in the browser's `localStorage`. The design is a dark theme with a lime-green accent (`#b8ed62`), mobile-first, with the app shell capped at 620 px wide and centred on larger screens.
+LiftLog is a personal workout tracking single-page web app with no backend: all user data is stored locally in the browser's `localStorage`. The design uses a dark theme with a lime-green accent (`#b8ed62`), mobile-first layout, and an app shell capped at `620px` wide centred on larger screens.
 
 - Local project directory (owner's machine): `D:\liftlog`
-- Owner's shell: Windows PowerShell. Use `npm.cmd` instead of `npm` (PowerShell previously blocked `npm.ps1`).
+- Owner's shell: Windows PowerShell. Use `npm.cmd` instead of `npm` when PowerShell execution policy blocks `npm.ps1`.
 
 ## 2. Current version
 
-**3.0.0** – Exercise Library. Navigation: Home, Diary, Exercises, Progress, Settings.
+**4.1.0** – Workout Engine Completion. Navigation: `Home`, `Diary`, `Routines`, `Exercises`, `Progress`, `Settings` (plus full-screen `ActiveWorkout` mode while training).
 
-## 3. Completed features
+## 3. Version history (V1 through V4)
 
 ### V1 – Initial application
-- Initial interface, navigation, dark theme, responsive layout
+- Initial interface, 4-tab navigation (`Home`, `Diary`, `Progress`, `Settings`), dark theme, responsive layout.
 
 ### V2 – Workout diary
-- Monthly calendar with previous/next month and date selection
-- Multiple workouts per date
-- Push, Pull, Legs and Custom categories
-- Planned and Completed status (one-click toggle)
-- Edit workouts; delete with confirmation; notes
-- Calendar status indicators (dots)
-- Dashboard statistics and recent sessions on Home
-- localStorage persistence
+- Monthly calendar with previous/next month navigation and date selection.
+- Multiple workouts per date; `Push`, `Pull`, `Legs`, and `Custom` categories.
+- `planned` and `completed` statuses with one-click toggle.
+- Workout creation, editing, deletion with confirmation, and notes.
+- Calendar dot indicators, Home overview statistics, and recent sessions.
+- `localStorage` persistence under `liftlog_workouts`.
 
 ### V3 – Exercise library
-- Exercises tab with search, muscle group filter, equipment filter, source filter (All / Built-in / Custom), exercise count and empty states
-- 67 built-in exercises. Each has a name, muscle group, equipment, description and 5 ordered steps.
-- Required muscle groups: Chest, Back, Shoulders, Biceps, Triceps, Forearms, Quadriceps, Hamstrings, Glutes, Calves, Core
-- Required equipment: Bodyweight, Dumbbell, Barbell, Cable, Machine, Kettlebell, Resistance Band
-- Expandable cards showing description and numbered instructions
-- Custom exercises: create, edit, delete with confirmation, searchable and filterable, stored separately from workouts. Built-ins cannot be edited or deleted.
-- Duplicate protection (same normalised name and equipment)
-- Defensive loading of stored custom exercises
+- `Exercises` tab with search (supporting punctuation tolerance and muscle aliases like `abs`, `quads`, `lats`, `pecs`), muscle group filter, equipment filter, and source filter (`All`, `Built-in`, `Custom`).
+- 67 built-in exercises across 11 muscle groups and 7 equipment types, each with description and ordered instructions.
+- Custom exercises (`liftlog_custom_exercises`): create, edit, delete with confirmation, duplicate protection, and defensive loading with backup (`liftlog_custom_exercises_backup`).
+
+### V4 / V4.1 – Workout engine & completion (Current)
+- **Module A – Custom Routine Builder**:
+  - `Routines` tab with fully custom routine names (no forced Push/Pull/Legs categories) and optional notes.
+  - Reusable `ExercisePickerModal` pulling from V3's built-in + custom library.
+  - Per-exercise target sets, target reps, and optional target weight (`kg`).
+  - Reordering via HTML5 drag-and-drop and accessible Move Up / Move Down buttons.
+  - Edit, duplicate, and delete with confirmation.
+  - Empty routine draft support with validation when starting an empty routine.
+  - Safe snapshot handling when a referenced custom exercise is deleted from `liftlog_custom_exercises`.
+- **Module B – Active Workout Tracking, Management & Recovery**:
+  - Launches an `ActiveWorkoutSession` from any non-empty routine, or via **Same as last time** from a previous completed session of the same routine or workout type (`Push`, `Pull`, `Legs`, `Custom`), deep-copying exercises, set types (`warmup`/`normal`), weights, and reps without mutating historical sessions.
+  - Confirms before overwriting an existing in-progress active workout.
+  - Log actual weight, reps, and set type (`Warm-up` or `Normal`) per set, add/edit/remove sets, mark sets complete, track completed vs planned sets.
+  - Per-exercise `notes` editable mid-workout and preserved in completed sessions and summaries.
+  - Exercise stepper pills, `+ Add` exercise from V3 library preserving order, `Remove` exercise with confirmation (guarded when 1 exercise remains), Previous/Next navigation, Skip/Unskip, Substitute from library, and collapsible "How to" instructions.
+  - Timestamp-based elapsed workout timer (`startedAt`).
+  - Automatic persistence to `liftlog_active_workout` and seamless restoration on page reload; minimize/resume banner when browsing other tabs mid-workout.
+  - Finish workout confirmation modal (with session notes and two-step Discard option).
+- **Module C – Rest Timer & Per-Set Rest History**:
+  - Presets (`60s`, `90s`, `120s`) plus custom duration input (`5`–`3600` seconds).
+  - Auto-starts when marking a set complete (toggleable preference).
+  - Pause, resume, skip, reset, and manual start controls.
+  - Timestamp-based (`endTimeMs - Date.now()`) + `visibilitychange`/`focus` listeners so countdowns never drift when browser tabs become inactive.
+  - Optional Web Audio API chime and `navigator.vibrate` alert, strictly gated by capability checks.
+  - **Per-set Rest History**: `pendingRest` on `ActiveWorkoutSession` records `restStartedAt`, `restEndedAt`, and `restDurationSeconds` onto each completed `LoggedSet` when the timer expires naturally, is skipped/reset, the next set is completed, or the workout finishes—completely decoupled from the global timer's UI state.
+- **Module D – Previous Performance**:
+  - Displays the most recent completed sets (including `Warm-up`/`Normal` labels, weight, and reps) for the current exercise from `liftlog_sessions` without inventing data.
+- **Module E – Workout Summary & Diary Integration**:
+  - Summary modal showing routine name, date, duration, completed exercises, completed sets with Warm-up tags, per-set rest history, total recorded rest, weight/reps, total volume, per-exercise notes, and skipped exercises.
+  - Completed sessions saved to `liftlog_sessions` and accessible later via `View summary` in Home and Diary cards.
+  - Smart Diary synchronization updates/promotes an existing linked or matching `planned` workout on that date instead of creating duplicate entries.
 
 ## 4. Technology stack
 
-| Item | Version installed during V3 testing |
+| Item | Version observed in V4 build |
 | --- | --- |
-| React / React DOM | 19.3.1 |
-| TypeScript | 7.0.2 |
-| Vite | 8.4.1 |
-| @vitejs/plugin-react | 6.3.1 |
-| Tailwind CSS + @tailwindcss/vite | 4.3.5 (only `@import "tailwindcss"` is used; styling is hand-written CSS) |
-| lucide-react | 1.87.0 |
-
-`package.json` pins every dependency to `"latest"` (as in V2), so a fresh install may resolve newer versions. There is no lock file in the V2 project ZIP. If the repository has `package-lock.json`, keep it.
-
-TypeScript is strict with `noUnusedLocals` and `noUnusedParameters`, so unused imports fail the build.
+| React / React DOM | `latest` (installed 19.3.1 in V3/V4 env) |
+| TypeScript | `latest` (strict mode, `noUnusedLocals`, `noUnusedParameters`) |
+| Vite | `8.4.1` |
+| @vitejs/plugin-react | `latest` |
+| Tailwind CSS + @tailwindcss/vite | `latest` (hand-written CSS in `src/styles.css`) |
+| lucide-react | `latest` |
 
 ## 5. Architecture
 
-State lives in `App.tsx` (tab, workouts, calendar selection, forms) and in one hook for custom exercises. There is no router and no state library. Tabs are a `useState` string, and each tab is rendered conditionally, so a tab's local state (such as library filters) resets when you leave it.
+State is managed in `App.tsx` and dedicated persistence hooks (`useCustomExercises`, `useRoutines`, `useSessions`, `useRestTimer`) without external state libraries or routers.
 
 ```
 src/
-  main.tsx                      entry point
-  App.tsx                       shell, tabs, workout state, wires in the exercise hook
-  styles.css                    all styles (V2 first, V3 section at the end)
+  main.tsx                              App bootstrap
+  App.tsx                               Shell, 6-tab navigation, ActiveWorkout mode, Summary & Diary sync
+  styles.css                            Dark theme + lime accent styles (V2, V3, V4 sections)
   types/
-    workout.ts                  Workout, WorkoutType, WorkoutStatus
-    exercise.ts                 muscle groups, equipment, Exercise types, type guards
+    workout.ts                          Workout, WorkoutType, WorkoutStatus + optional V4 session link fields
+    exercise.ts                         MuscleGroup, Equipment, Exercise union & type guards
+    routine.ts                          Routine, RoutineExercise, RoutineFormData
+    session.ts                          LoggedSet, SessionExercise, ActiveWorkoutSession, WorkoutSession, PreviousPerformance
   data/
-    exercises.ts                BUILT_IN_EXERCISES (source of truth for built-ins)
+    exercises.ts                        67 built-in exercises
   hooks/
-    useCustomExercises.ts       custom exercise state + save-on-change
+    useCustomExercises.ts               Custom exercises state + localStorage sync
+    useRoutines.ts                      Routines state + CRUD + duplicate
+    useSessions.ts                      Completed sessions + active workout recovery state
+    useRestTimer.ts                     Timestamp-based countdown state, visibility sync, alerts
   utils/
-    date.ts                     date helpers (V2)
-    storage.ts                  workouts load/save (V2, unchanged)
-    exerciseStorage.ts          custom exercises load/save, validation, backup
-    exerciseUtils.ts            search, filters, sorting, grouping, duplicate check
+    date.ts                             Date key & calendar helpers
+    storageHelpers.ts                   Shared ID, sanitization, backup, and safe JSON load/save helpers
+    storage.ts                          Diary workouts (`liftlog_workouts`) load/save
+    exerciseStorage.ts                  Custom exercises (`liftlog_custom_exercises`) load/save/backup
+    exerciseUtils.ts                    Search, filtering, grouping, duplicate detection
+    routineStorage.ts                   Routines (`liftlog_routines`) load/save/duplicate/sanitize
+    sessionStorage.ts                   Sessions, active recovery, previous performance, diary sync, duration formatting
+    restTimer.ts                        Pure timestamp timer transitions, Web Audio chime, vibration capability checks
   components/
-    calendar/Calendar.tsx
-    workout/WorkoutForm.tsx, WorkoutCard.tsx, WorkoutList.tsx
+    calendar/Calendar.tsx               Monthly calendar with status dots
     exercises/
-      ExerciseLibrary.tsx       page logic: filters, expansion, form and delete flow
-      ExerciseFilters.tsx       search box, chip rows, source toggle
-      ExerciseCard.tsx          collapsed/expanded card, Edit/Delete for custom only
-      ExerciseForm.tsx          create/edit modal
-      ExerciseDeleteDialog.tsx  delete confirmation
+      ExerciseLibrary.tsx               Exercises tab
+      ExerciseFilters.tsx               Search + muscle/equipment/source filters
+      ExerciseCard.tsx                  Expandable exercise card
+      ExerciseForm.tsx                  Custom exercise create/edit modal
+      ExerciseDeleteDialog.tsx          Custom exercise delete confirmation
+      ExercisePickerModal.tsx           Reusable searchable library picker (used by RoutineForm & ActiveWorkout)
+    routines/
+      RoutineList.tsx                   Routines tab list, validation, duplicate/delete/start actions
+      RoutineForm.tsx                   Routine create/edit modal with drag & button reordering
+      RoutineDeleteDialog.tsx           Routine delete confirmation
+    timer/
+      RestTimer.tsx                     SVG ring countdown, presets, custom duration, audio/vibration toggles
+    workout/
+      WorkoutForm.tsx                   Diary workout add/edit modal
+      WorkoutCard.tsx                   Diary card (with optional V4 stats + View summary button)
+      WorkoutList.tsx                   Selected date workout list
+      ActiveWorkout.tsx                 Live gym-focused workout session screen
+      WorkoutSummary.tsx                Completed workout summary modal
 ```
 
-### Exercise model
+## 6. localStorage structure & data relationships
 
-```ts
-type Exercise = BuiltInExercise | CustomExercise;   // discriminated by isCustom
-// shared: id, name, muscleGroup, equipment, description, instructions: string[]
-// CustomExercise adds: isCustom: true, createdAt, updatedAt
-```
-
-- Built-in ids are stable kebab-case slugs (for example `barbell-bench-press`). Do not rename them once workouts reference them.
-- Custom ids look like `custom-<uuid>`.
-- `instructions` is an array of steps without numbering. The UI numbers them. The form accepts one step per line and removes typed numbers or bullets.
-
-### Search and filters
-Implemented in `utils/exerciseUtils.ts`. Every word typed must match the exercise name, muscle group, equipment, or a muscle alias (`abs`, `quads`, `lats`, and so on). Punctuation is ignored. Results are ordered by muscle group, then name, and grouped under muscle headings when no single muscle is selected.
-
-### Styling
-Colours are written as hex values directly in `styles.css` (there are no CSS variables beyond `--page-pad`). Exercise marks and tags reuse the diary's colour idea: Push muscles lime, Pull muscles blue, Legs amber, Custom purple. Core uses teal (new in V3).
-
-## 6. localStorage structure
-
-| Key | Written by | Format |
+| Key | Written by | Format & purpose |
 | --- | --- | --- |
-| `liftlog_workouts` | V2 (`utils/storage.ts`) | JSON array of `Workout` |
-| `liftlog_custom_exercises` | V3 (`utils/exerciseStorage.ts`) | JSON array of `CustomExercise` |
-| `liftlog_custom_exercises_backup` | V3, only if data was damaged | raw text copy of the damaged value, written once |
+| `liftlog_workouts` | `utils/storage.ts` | JSON array of `Workout` (V2 compatible; V4 adds optional `sessionId`, `routineId`, `durationSeconds`, `exerciseCount`, `completedSetCount`) |
+| `liftlog_custom_exercises` | `utils/exerciseStorage.ts` | JSON array of `CustomExercise` |
+| `liftlog_custom_exercises_backup` | `utils/exerciseStorage.ts` | Raw string backup if custom exercises JSON was malformed |
+| `liftlog_routines` | `utils/routineStorage.ts` | JSON array of `Routine` |
+| `liftlog_routines_backup` | `utils/routineStorage.ts` | Raw string backup if routines JSON was malformed |
+| `liftlog_sessions` | `utils/sessionStorage.ts` | JSON array of completed `WorkoutSession` |
+| `liftlog_sessions_backup` | `utils/sessionStorage.ts` | Raw string backup if sessions JSON was malformed |
+| `liftlog_active_workout` | `utils/sessionStorage.ts` | Single `ActiveWorkoutSession` JSON object (removed on finish or discard) |
+| `liftlog_active_workout_backup` | `utils/sessionStorage.ts` | Raw string backup if active workout JSON was corrupt |
+| `liftlog_rest_timer` | `utils/restTimer.ts` | `RestTimerState` JSON object (`status`, `durationSeconds`, `remainingMs`, `endTimeMs`, preferences) |
 
-Workout shape (unchanged):
+### Data relationships
+- **Routines → Exercises**: `RoutineExercise.exerciseId` references `Exercise.id` (built-in slug or `custom-<uuid>`). `nameSnapshot`, `muscleGroupSnapshot`, and `equipmentSnapshot` are stored alongside it so deleting a custom exercise never breaks saved routines or historical sessions.
+- **Routines → Active Workout → Completed Session**: Starting a routine copies its exercises into an `ActiveWorkoutSession` in `liftlog_active_workout` with `targetSets` pre-populated `LoggedSet` rows. Finishing converts it into a `WorkoutSession` in `liftlog_sessions` and clears `liftlog_active_workout`.
+- **Completed Session → Diary (`liftlog_workouts`)**: `syncCompletedSessionToWorkouts` checks for an existing workout with matching `sessionId`, an explicit `linkedWorkoutId`, or an unlinked `planned` workout on the same date with a matching name—updating/promoting it instead of creating duplicate diary rows.
 
-```json
-{ "id": "…", "date": "2026-12-04", "type": "Push|Pull|Legs|Custom",
-  "customName": null, "status": "planned|completed", "notes": "",
-  "createdAt": "ISO", "updatedAt": "ISO" }
+## 7. How key systems work
+
+### Active workouts & refresh recovery
+Every set edit, completion toggle, exercise switch, skip, substitution, or note change updates `activeWorkout` state, which `useSessions` persists to `liftlog_active_workout`. On app startup, `loadActiveWorkout()` restores the session and `App.tsx` initializes `activeWorkoutOpen = Boolean(activeWorkout)`, returning the user straight to their session. `startedAt` is stored as an ISO timestamp so elapsed duration (`Date.now() - Date.parse(startedAt)`) remains accurate across refreshes and inactive tabs.
+
+### Rest timer
+`RestTimerState` stores `endTimeMs` (`Date.now() + remainingMs`) whenever `status === 'running'`. `useRestTimer` updates UI state every 200 ms and also listens to `visibilitychange` and `window.focus` events, computing `Math.max(0, endTimeMs - Date.now())`. If a mobile browser throttles background timers, returning to the tab immediately snaps to the true remaining time or triggers completion. Audio uses a shared Web Audio API `AudioContext` unlocked during user clicks; vibration checks `typeof navigator.vibrate === 'function'` and disables itself cleanly on unsupported devices.
+
+## 8. How to install and run
+
+```powershell
+npm.cmd install
+npm.cmd run dev      # local development server
+npm.cmd run build    # type-check (tsc -b) + production bundle (dist/)
+npm.cmd run preview  # preview production bundle
 ```
 
-Custom exercise shape:
+## 9. Known limitations
 
-```json
-{ "id": "custom-…", "name": "Cable Woodchop", "muscleGroup": "Core",
-  "equipment": "Cable", "description": "", "instructions": ["…"],
-  "isCustom": true, "createdAt": "ISO", "updatedAt": "ISO" }
-```
+- All data is per-browser and per-device; there is no cloud sync or JSON export/import yet.
+- Multi-tab concurrent editing has no cross-tab synchronization (`storage` event listener is not wired).
+- Background browser tabs cannot play audio chimes or vibrate reliably on all mobile OSes while the screen is locked or browser is suspended; alerts fire as soon as the tab/timer executes or resumes focus.
+- Vibration (`navigator.vibrate`) is unsupported on desktop browsers and iOS Safari; the UI disables the toggle and labels it accordingly.
+- The `Progress` tab shows live counts of recorded sessions and completed workouts, while detailed charts/PR graphs remain a future milestone.
+- `package.json` uses `"latest"` dependency specifiers (carried over from V2/V3).
 
-On load, entries with a missing name, an unknown muscle group or equipment, or a non-object value are dropped. Missing ids are generated and duplicate ids are repaired. If anything is dropped, or the JSON is unreadable, the original text is copied to the backup key first. Because the hook saves after each change, the cleaned list replaces the stored value after loading.
+## 10. Verification performed for V4.1
 
-## 7. Current development status
+- **Production build**: `npm.cmd install` and `npm.cmd run build` (`tsc -b && vite build`) passed with exit code 0.
+- **Unit & storage checks**: Ran `verify_v4_1.ts` via `tsc` + Node v24.21.0 verifying V2 `liftlog_workouts` and V3 `liftlog_custom_exercises` preservation, backward-compatible sanitization of V4.0 sessions lacking V4.1 fields, Warm-up/Normal set types, per-exercise notes, per-set rest history independence from global timer state, `Same as last time` deep-cloning & historical immutability (by routine and workout type), active exercise append ordering, and diary sync.
+- **Browser end-to-end verification (headless webview at 375×812)**: Verified V2-style planned Diary workout & V3 custom exercise persistence, routine creation, Warm-up/Normal set toggling and visual badges, per-set recorded rest preserved across global preset changes, per-exercise notes, `+ Add` exercise preserving order, `Remove` exercise confirmation, `Substitute` exercise, refresh recovery preserving all V4.1 fields, Workout Summary display, `Same as last time` launching copied exercises/sets/weights/reps, overwrite confirmation modal when an active workout is in progress, historical immutability after modifying and discarding a repeated session, and zero console/page errors.
+- **Not verified**: Real Android/iOS physical device touch/vibration hardware tests, audio chime playback on hardware speakers, and Safari/Firefox browsers.
 
-V3 is complete and builds cleanly. See section 9 for what was and was not tested.
+## 11. Suggested future milestones
 
-## 8. Known limitations
+- **V5 – Progress Analytics & Personal Records**: Per-exercise weight/volume charts, estimated 1RM, PR badges, and weekly volume breakdown built from `liftlog_sessions`.
+- **V6 – Backup, Export & Import**: JSON export/import with schema validation and merge options.
+- **V7 – Planned Diary Routine Linking**: Start an active workout directly from a planned Diary card linked to a saved routine.
 
-- Exercises are not yet connected to diary workouts. A workout still has only a type, a status and notes.
-- No backup, export or import of data.
-- Data is per browser and per device. Clearing site data removes it.
-- If the app is open in two tabs, the last tab to save wins. There is no cross-tab sync.
-- `saveWorkouts` in `utils/storage.ts` (V2) has no error handling. If the browser refuses the write (storage full, some private modes), React would throw inside an effect. Custom exercise saving handles this case, but the failure is silent.
-- Search is plain substring matching. It does not rank results and does not search descriptions or instructions.
-- The built-in list is a general-purpose set. There are no images or videos, and no secondary muscles.
-- Exercise-library filters reset when you switch tabs.
-- Deleting a custom exercise cannot affect workouts yet, because workouts do not reference exercises. When they do, store a name snapshot with each reference.
-- Dependencies use `"latest"`, so builds are not reproducible without a lock file.
-- Progress is still a placeholder page.
+## 12. Git workflow
 
-## 9. Testing performed for V3
-
-Tests were run once, during development, with Playwright driving headless Chromium against the Vite dev server and the production build (`vite preview`). The test script is **not** part of this repository.
-
-**Performed and passed (125 checks)**
-- `npm install` and the production build (`tsc -b && vite build`) completed without errors
-- Built-in data checks: 67 exercises; unique ids; unique names; no duplicate name and equipment pair; every entry has a description and at least 4 steps; all 11 muscle groups and 7 equipment types are used
-- V2 compatibility: seeded a V2-format `liftlog_workouts` value; Home counts, Diary list and calendar dots were correct; adding, editing, status toggling and deleting workouts still worked; `liftlog_workouts` was byte-identical after creating a custom exercise
-- Search: by name, by muscle group, by equipment, by alias (`pecs`), without punctuation (`PUSHUP`), and with several words
-- Filters: every muscle group, every equipment type, combined filters, source filter, clear filters, empty states
-- Custom exercises: required-field validation, duplicate rejection, create, optional fields left empty, persistence after reload, search and filtering of custom exercises, edit (including moving to another muscle group), delete with Cancel and with confirmation, and persistence of deletions
-- Built-in cards never show Edit or Delete (all 67 inspected)
-- Stored data handling: no data, corrupt JSON, non-array JSON, a mixed valid and invalid array, duplicate ids, instructions stored as a string
-- Layout at 320, 375, 768 and 1280 px: no page-level horizontal overflow, five nav tabs fit, the create form fits. Screenshots were reviewed by eye.
-- No uncaught page errors or console errors during these runs
-
-**Not performed**
-- Real phones or tablets, Safari, Firefox, Edge
-- Running the commands in Windows PowerShell with `npm.cmd`
-- Screen reader testing and a full keyboard-only walkthrough (only Escape-to-close and initial focus were checked)
-- Cross-tab behaviour
-- Upgrade test against the owner's real browser data (a realistic V2 data sample was used instead)
-- `git` commands and pushing to GitHub
-
-## 10. Next development milestone
-
-Suggested **V4 – Log exercises inside workouts**:
-1. Add an optional `exercises` array to `Workout` (for example `{ exerciseId, nameSnapshot, sets: [{ reps, weight }] }`). Keeping it optional means V2 workouts load unchanged.
-2. Add an exercise picker to `WorkoutForm` that reuses the library search and filters.
-3. Show logged exercises on `WorkoutCard`.
-4. Decide how to treat a deleted custom exercise that is referenced in a workout. The name snapshot lets the workout still display correctly.
-
-After that: Progress charts (weight, reps, volume, personal records), then backup/export and import.
-
-## 11. Git workflow
-
-Check the state first. Do not assume the branch.
+Extract the V4 files into `D:\liftlog` (keep `.git` untouched), verify `node_modules/` and `dist/` are in `.gitignore`, then:
 
 ```powershell
 cd D:\liftlog
 git status
 git branch --show-current
-```
-
-The branch was previously `feature/workout-diary`. Confirm it before committing. Then copy the V3 files into the folder (keep `.git` and `node_modules`), and:
-
-```powershell
 npm.cmd install
 npm.cmd run build
 git status
 git add -A
-git commit -m "Add V3 exercise library"
+git commit -m "Upgrade LiftLog to V4 Workout Engine"
 git push
 ```
-
-Before `git add -A`, read `git status` and make sure `node_modules/` and `dist/` are not listed. If the repository has no `.gitignore`, create one containing `node_modules/` and `dist/`.
-
-If the branch has no upstream yet, use `git push -u origin <branch>`. Never rewrite history or delete `.git`.
-
-## 12. How another AI developer can continue
-
-1. Read this file, then `src/types/`, `src/App.tsx` and `src/utils/storage.ts`.
-2. Do not change existing localStorage keys or the shape of stored workouts without a migration that keeps old data readable. Add new optional fields instead.
-3. Keep the visual identity: dark surfaces, lime accent, 620 px column, rounded cards. Reuse existing classes (`.workout-card`, `.primary-button`, `.secondary-button`, `.danger-button`, `.modal-backdrop`, `.confirm-dialog`, `.field-label`, `.empty-day`).
-4. New persisted data gets its own key and its own `load…` function that never throws.
-5. Run `npm.cmd run build` after every change. It type-checks and rejects unused variables.
-6. Test in a browser, including upgrade from existing data, before declaring something done.
-7. Update `CHANGELOG.md` and this file with every milestone.

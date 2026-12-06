@@ -1,6 +1,6 @@
-# LiftLog – Version 3
+# LiftLog – Version 4.1 (Workout Engine Completion)
 
-LiftLog is a personal workout tracker built with React, TypeScript and Vite. It keeps a workout diary and, from version 3, an exercise library. Everything is stored in your browser. There is no account and no server.
+LiftLog is a mobile-first personal workout tracker built with React, TypeScript and Vite. Everything is stored locally in your browser (`localStorage`) with no account or server required.
 
 ## Features
 
@@ -9,19 +9,39 @@ LiftLog is a personal workout tracker built with React, TypeScript and Vite. It 
 - Planned and completed indicators on each date
 - Multiple workouts per date; Push, Pull, Legs and Custom categories
 - Edit workouts, mark them planned/completed, delete with confirmation, add notes
-- Home dashboard with totals and recent sessions
+- Home dashboard with totals, quick-start routines and recent sessions
 
 **Exercise library (V3)**
-- 67 built-in exercises across Chest, Back, Shoulders, Biceps, Triceps, Forearms, Quadriceps, Hamstrings, Glutes, Calves and Core
-- Equipment for every exercise: Bodyweight, Dumbbell, Barbell, Cable, Machine, Kettlebell, Resistance Band
-- Search by name, muscle group or equipment. Words can be combined, for example `chest dumbbell`. Common terms such as `abs`, `quads` or `lats` also work.
+- 67 built-in exercises across 11 muscle groups and 7 equipment types
+- Search by name, muscle group, equipment, or everyday muscle aliases (`abs`, `quads`, `lats`, `pecs`)
 - Filter by muscle group, equipment, and source (All, Built-in, Custom)
-- Tap an exercise to see its description and step-by-step instructions
-- Create your own exercises, edit them, and delete them (with confirmation). Built-in exercises cannot be edited or deleted.
+- Expandable exercise cards with descriptions and step-by-step instructions
+- Create, edit, and delete custom exercises (with confirmation)
+
+**Custom Routine Builder (V4)**
+- Create fully custom routines (no forced Push/Pull/Legs categories)
+- Add exercises directly from the Exercise Library with search and filters
+- Configure target sets, target reps, and optional target weight (kg) per exercise
+- Reorder exercises via drag-and-drop or accessible Move Up / Move Down controls
+- Edit, duplicate, and delete routines (with confirmation)
+- Supports empty routines as drafts with validation before starting a workout
+- Safely preserves deleted custom exercise name snapshots inside existing routines
+
+**Active Workout Engine, Rest Timer & Summary (V4 / V4.1)**
+- Launch an active workout directly from any saved routine or via **Same as last time** (from Routines, Diary workouts of matching type/name, or Home recent sessions)
+- Deep-copies previous exercises, set types, weights, and reps into a fresh session without altering historical records, and confirms before overwriting an active workout
+- Large, gym-friendly set logging rows with **Warm-up** / **Normal** set type toggles, weight/reps inputs, completion toggle, and add/remove sets
+- Per-exercise notes editable mid-workout and preserved in completed sessions and summaries
+- Add exercises from the V3 library mid-session, remove exercises with confirmation, substitute exercises in place, skip exercises, and keep exercise ordering intact
+- Live elapsed workout duration and automatic refresh recovery (`liftlog_active_workout`)
+- Timestamp-based Rest Timer (`60s`, `90s`, `120s`, plus custom duration) that stays accurate across inactive browser tabs, auto-starts when completing a set, and supports pause, resume, skip, reset, optional Web Audio chime, and optional device vibration where supported
+- **Per-set Rest History** storing actual `restStartedAt`, `restEndedAt`, and `restDurationSeconds` independently of the global timer's UI state
+- **Previous Performance** lookup displaying the most recent completed sets (including Warm-up/Normal tags) for the active exercise
+- **Workout Summary** on completion with duration, completed sets, Warm-up indicators, per-set rest history, exercise notes, skipped exercises, and automatic Diary integration without duplicate entries
 
 ## Requirements
 
-- Node.js (a current LTS release) and npm
+- Node.js (current LTS release) and npm
 - A modern browser
 
 ## Run locally
@@ -40,7 +60,7 @@ npm install
 npm run dev
 ```
 
-Open the address Vite prints, normally http://localhost:5173.
+Open the URL printed by Vite (normally `http://localhost:5173`).
 
 ## Production build
 
@@ -48,37 +68,33 @@ Open the address Vite prints, normally http://localhost:5173.
 npm.cmd run build
 ```
 
-This runs `tsc -b` (type check) and `vite build`. Output goes to `dist/`. To preview it:
+This runs `tsc -b` (strict TypeScript type check) and `vite build`. Output goes to `dist/`. To preview it:
 
 ```powershell
 npm.cmd run preview
 ```
 
-## Using the exercise library
-
-1. Open the **Exercises** tab.
-2. Type in the search box, or tap a muscle group or equipment chip. Tap **Clear filters** to start over.
-3. Tap an exercise to open its details. Tap it again to close it.
-4. Tap **Create exercise** to add your own. Name, muscle group and equipment are required; description and instructions are optional. Write instructions one step per line.
-5. Open one of your custom exercises to **Edit** or **Delete** it.
-
 ## Data storage
 
-Everything is saved in this browser on this device. Clearing site data removes it. There is no backup or export yet.
+All data is saved locally in your browser on this device. Clearing site data removes it.
 
 | localStorage key | Contents |
 | --- | --- |
-| `liftlog_workouts` | Diary workouts (unchanged since V2) |
-| `liftlog_custom_exercises` | Exercises you created (added in V3) |
-| `liftlog_custom_exercises_backup` | Only appears if stored custom exercise data was damaged; holds a copy of the original text |
-
-The built-in exercises are part of the source code and are never saved to localStorage.
+| `liftlog_workouts` | Diary workouts (V2 format, optionally linked to V4 sessions via `sessionId`) |
+| `liftlog_custom_exercises` | User-created exercises (V3) |
+| `liftlog_custom_exercises_backup` | Created only if stored custom exercise data was malformed |
+| `liftlog_routines` | Custom routines and target sets/reps/weights (V4) |
+| `liftlog_routines_backup` | Created only if stored routine data was malformed |
+| `liftlog_sessions` | Completed workout sessions and set logs (V4) |
+| `liftlog_sessions_backup` | Created only if stored session data was malformed |
+| `liftlog_active_workout` | In-progress workout state for refresh recovery (V4) |
+| `liftlog_rest_timer` | Rest timer state and preferences (V4) |
 
 ## Project documents
 
-- `PROJECT_HANDOVER.md` – architecture, status and how to continue development
+- `PROJECT_HANDOVER.md` – architecture, storage schema, V1–V4 history and maintenance guide
 - `CHANGELOG.md` – version history
 
 ## Git workflow
 
-Copy the files from this project into your existing clone. Do not remove or replace the `.git` folder. Check `git status` and `git branch --show-current` before committing, and see `PROJECT_HANDOVER.md` for suggested commands.
+Extract the V4 files into your existing repository folder without removing `.git`. Check `git status` and `git branch --show-current` before committing, and see `PROJECT_HANDOVER.md` for commands.

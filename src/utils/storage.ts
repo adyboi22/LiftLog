@@ -15,5 +15,9 @@ export function loadWorkouts(): Workout[] {
 }
 
 export function saveWorkouts(workouts: Workout[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(workouts));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(workouts));
+  } catch {
+    // Storage unavailable or quota exceeded.
+  }
 }

@@ -1,5 +1,64 @@
 # Changelog
 
+## Version 4.1.0 – Workout Engine Completion
+
+### Added
+- **Warm-up and Normal Sets**: per-set type toggle (`Warm-up` vs `Normal`) in active workouts with distinct amber warm-up styling (`W` badge) and preserved set types across `liftlog_sessions`, Previous Performance, and Workout Summaries
+- **Exercise Notes**: separate per-exercise `notes` field editable during active workouts and displayed inside completed Workout Summaries (for both completed and skipped exercises)
+- **Same as Last Time**: finds the most recent completed session matching a selected routine or workout type (`Push`, `Pull`, `Legs`, `Custom`), deep-copies its exercises, set types, weights, and reps into a fresh active workout without modifying historical sessions, and asks for confirmation before overwriting an active workout (available from Routines, Diary cards, and Home recent sessions)
+- **Per-Set Rest History**: tracks `restStartedAt`, `restEndedAt`, and `restDurationSeconds` per completed set via `pendingRest` on `ActiveWorkoutSession`, completely independent of global Rest Timer state changes; displayed live on completed set rows and in Workout Summaries (with total recorded rest)
+- **Active Workout Exercise Management**: `+ Add` button next to the exercise stepper to append exercises from the V3 Exercise Library while preserving ordering, plus `Remove` exercise with confirmation dialog (preventing removal of the last remaining exercise) alongside existing in-place `Substitute`
+
+### Changed
+- `src/types/session.ts`: added `SetType`, rest history fields on `LoggedSet`, `notes` on `SessionExercise`, `pendingRest` and `workoutType` on `ActiveWorkoutSession` / `WorkoutSession`, and `type` on `PreviousPerformanceSet`
+- `src/utils/sessionStorage.ts`: added `createSessionExerciseFromLibrary`, `createActiveWorkoutFromSession`, `findLastSessionForRoutine`, `findLastSessionForWorkoutType`, `closePendingRestOnSession`, `recordSetCompletionRest`, `clearSetRestRecord`, `formatRestDuration`, `inferWorkoutType`, and backward-compatible sanitization for V4.0 sessions
+- `src/hooks/useRestTimer.ts`: added optional `onNaturalComplete` callback so natural timer expiration closes pending per-set rest at `endTimeMs`
+- `src/components/workout/ActiveWorkout.tsx`: added set type toggle, per-exercise notes textarea, live rest-recorded badges, `+ Add` exercise picker, and `Remove` exercise confirmation
+- `src/components/workout/WorkoutSummary.tsx`: displays Warm-up tags, per-set rest pills, total recorded rest, and per-exercise notes
+- `src/components/routines/RoutineList.tsx`, `src/components/workout/WorkoutCard.tsx`, `src/components/workout/WorkoutList.tsx`, `src/App.tsx`: wired **Same as last time** actions and confirmation flow
+- `src/styles.css`, `package.json`, `README.md`, `PROJECT_HANDOVER.md`: updated to version 4.1.0
+
+## Version 4.0.0 – Workout Engine
+
+### Added
+- **Routines** tab in bottom navigation (`Home`, `Diary`, `Routines`, `Exercises`, `Progress`, `Settings`)
+- **Custom Routine Builder**: create, edit, duplicate, and delete routines (with confirmation); add exercises from the V3 Exercise Library; configure target sets, target reps, and optional target weight; reorder via drag-and-drop or accessible Up/Down buttons; empty routine draft support and validation; safe snapshot rendering if a custom exercise is deleted from the library
+- **Active Workout Engine**: launch workouts from saved routines; log actual weight and reps per set; add, edit, and remove sets; mark sets complete; Previous/Next navigation and exercise stepper; skip exercises; substitute exercises from the Exercise Library; view exercise instructions mid-workout; live elapsed duration; Finish workout confirmation with optional notes and Discard confirmation
+- **Refresh Recovery**: active workouts persist to `liftlog_active_workout` on every edit and automatically restore on reload, with a persistent Resume banner when minimized
+- **Rest Timer**: timestamp-based countdown (`60s`, `90s`, `120s` presets + custom seconds input) that remains accurate when browser tabs are inactive; auto-starts on set completion; pause, resume, skip, reset, and manual start; optional Web Audio API sound chime and `navigator.vibrate` alert gated by browser/device capability detection
+- **Previous Performance**: displays the most recent completed sets (weight and reps) from `liftlog_sessions` for the current exercise without fabricating values
+- **Workout Summary & Diary Integration**: displays routine name, date, duration, completed exercises, completed sets with weight/reps, total volume, and skipped exercises; saves completed sessions to `liftlog_sessions`; links/updates `liftlog_workouts` without creating duplicate diary entries; allows viewing saved summaries from Home and Diary cards
+
+### Changed
+- `src/App.tsx`: added Routines tab, Active Workout mode, Resume banner, Summary modal, and Diary synchronization
+- `src/types/workout.ts`: added optional V4 summary/link fields (`sessionId`, `routineId`, `durationSeconds`, `exerciseCount`, `completedSetCount`) while keeping V2/V3 shape intact
+- `src/utils/storage.ts`: wrapped `saveWorkouts` in `try/catch` to avoid uncaught quota errors while keeping `liftlog_workouts` format unchanged
+- `src/components/workout/WorkoutCard.tsx` & `WorkoutList.tsx`: show session summary stats and "View summary" action when linked to a saved session
+- `src/styles.css`: updated `.bottom-nav` to 6 columns and appended V4 styles for Routines, Active Workout, Rest Timer, and Summary
+- `package.json`, `README.md`, `PROJECT_HANDOVER.md`: updated to version 4.0.0
+
+### Data compatibility
+- Existing `liftlog_workouts` (V2) and `liftlog_custom_exercises` (V3) data remain intact and readable without migration
+- New V4 data lives in separate keys: `liftlog_routines`, `liftlog_sessions`, `liftlog_active_workout`, `liftlog_rest_timer`
+
+### New files
+- `src/types/routine.ts`
+- `src/types/session.ts`
+- `src/utils/storageHelpers.ts`
+- `src/utils/routineStorage.ts`
+- `src/utils/sessionStorage.ts`
+- `src/utils/restTimer.ts`
+- `src/hooks/useRoutines.ts`
+- `src/hooks/useSessions.ts`
+- `src/hooks/useRestTimer.ts`
+- `src/components/exercises/ExercisePickerModal.tsx`
+- `src/components/routines/RoutineList.tsx`
+- `src/components/routines/RoutineForm.tsx`
+- `src/components/routines/RoutineDeleteDialog.tsx`
+- `src/components/timer/RestTimer.tsx`
+- `src/components/workout/ActiveWorkout.tsx`
+- `src/components/workout/WorkoutSummary.tsx`
+
 ## Version 3.0.0 – Exercise Library
 
 ### Added
