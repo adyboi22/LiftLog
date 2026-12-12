@@ -1,5 +1,43 @@
 # Changelog
 
+## Version 11.1.0 – Independent Audit Fixes
+
+### Fixed
+- **Service Worker First-Visit Reload & Registration Races (`vite.config.ts`, `src/utils/pwa.ts`)**:
+  - Removed `clientsClaim: true`, added `/^\/sw\.js$/` and `/^\/workbox-.*\.js$/` to `navigateFallbackDenylist`, and bumped `PWA_CACHE_ID` to `'liftlog-v11.1'`
+  - Restricted `controllerchange` reloads to explicit user confirmation (`userApprovedUpdate` set inside `applyUpdate()`), preventing first-visit auto-reloads and unexpected mid-session reloads
+  - Attached state tracking immediately when `registration.installing` is already present at `register()` resolve time (deduplicated with a `WeakSet`), and surfaced clear status results when `applyUpdate()` is invoked without a waiting worker
+- **Native Android Backup JSON Export (`src/utils/backupExport.ts`, `src/components/settings/DataManagement.tsx`)**:
+  - Added `@capacitor/filesystem@9.0.0` (`Directory.Cache`, `Encoding.UTF8`) + `@capacitor/share@9.0.2` export flow inside native Capacitor Android while preserving `<a download>` Blob downloads on web/PWA
+  - Handled share-sheet cancellation distinctly from genuine export/I/O errors so canceled shares never show false backup-exported confirmations
+- **Edge-to-Edge / Notch Safe-Area CSS (`src/styles.css`)**:
+  - Added `env(safe-area-inset-*, 0px)` padding/sizing across `.topbar`, `.active-topbar`, `.bottom-nav`, `.app-shell`, `.active-workout-body`, `.modal-backdrop`, `.workout-form`/`.confirm-dialog`, `.active-resume-banner`, `.db-loading-shell`, and `.undo-toast`
+- **Android Hardware Back Button Across All Tab Overlays (`src/utils/platform.ts`, `src/App.tsx`, `RoutineList.tsx`, `RoutineForm.tsx`, `ExerciseLibrary.tsx`, `DataManagement.tsx`)**:
+  - Added `'close-tab-overlay'` decision priority (`tabBackOverlayRef` + nested `formBackOverlayRef`) so Android Back closes `ExercisePickerModal` before `RoutineForm` without losing unsaved routine drafts, and closes `RoutineForm`, `RoutineDeleteDialog`, `ExerciseForm`, `ExerciseDeleteDialog`, and `DataManagement` import preview before navigating Home or exiting
+- **Settings Update Controls, Cache Readiness & Workout Deferral (`src/hooks/usePwaStatus.ts`, `src/components/settings/AppInstallCard.tsx`, `src/App.tsx`)**:
+  - Added manual **Check for updates** (`{ force: true }`) bypassing the 5-minute background focus cooldown and displaying live status feedback
+  - Distinguished `Cached & ready`, `Caching shell…`, `Online · SW active`, `Online only` (when SW is unavailable), and `Offline ready`
+  - Passed `hasActiveWorkout` to `AppInstallCard` so `Update now` is disabled (`Finish workout first`) whenever an active workout is open OR minimized
+- **Android Manifest Vibration Permission (`android/app/src/main/AndroidManifest.xml`)**:
+  - Added `<uses-permission android:name="android.permission.VIBRATE" />` alongside `INTERNET` for rest-timer vibration alerts
+- **Version, Lockfile & Dependency Alignment (`package.json`, `package-lock.json`, `android/app/build.gradle`)**:
+  - Synchronized `11.1.0` across `package.json`, `package-lock.json`, and `android/app/build.gradle` (`versionName "11.1.0"`, `versionCode 2`), keeping `vite-plugin-pwa@^2.0.0` and Vite `8.4.1` (`npm audit --omit=dev`: `0` vulnerabilities)
+- **Unused Android Resource Cleanup**:
+  - Deleted unused default Capacitor template Bugdroid vector (`android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml`) and teal grid background (`android/app/src/main/res/drawable/ic_launcher_background.xml`)
+
+### Added
+- **V11.1 Regression Test Suite (`tests/v111AuditFixes.test.tsx`)**: Added 10 integration & unit tests verifying zero first-visit reloads, pre-existing `installing` worker handling, manual update checks, active-workout update gating, web Blob vs native Filesystem+Share backup export/cancel/error states, safe-area CSS & `viewport-fit=cover`, inner-to-outer Android hardware back navigation preserving unsaved routine drafts, `VIBRATE` permission, version sync, and unused resource cleanup
+
+## Version 11.0.0 – PWA + Android Capacitor Integration (Phase 11)
+
+### Added
+- **PWA Manifest & Branding Assets (`public/manifest.webmanifest`, `public/icons/*`, `index.html`)**: added standalone portrait web manifest (`#10120f` theme/background, `LiftLog` branding) and generated `192×192`, `512×512`, `maskable`, `180×180` Apple touch, and scalable SVG icon assets
+- **Workbox Service Worker & Offline App Shell (`vite.config.ts`, `src/utils/pwa.ts`, `src/hooks/usePwaStatus.ts`)**: configured `vite-plugin-pwa` (`registerType: 'prompt'`, cache prefix `liftlog-v11`, `cleanupOutdatedCaches: true`, offline navigation fallback to `/index.html`); registers `/sw.js` only on web browsers (`!isNativeApp()`), checks updates on tab focus, guards `SKIP_WAITING` + single reload, and defers update prompts while an active workout is open
+- **Installability, Offline & Wake Lock UI (`src/components/settings/AppInstallCard.tsx`, `src/App.tsx`, `src/styles.css`)**: added offline readiness indicator (never showing false errors for local IndexedDB), conditional `beforeinstallprompt` **Install** button + platform manual install instructions, app update action, and **Keep screen awake during workout** preference toggle
+- **Screen Wake Lock (`src/utils/wakeLock.ts`, `src/hooks/useWakeLock.ts`, `src/components/workout/ActiveWorkout.tsx`)**: shared Wake Lock abstraction using `navigator.wakeLock` on web and `@capacitor-community/keep-awake` on Android native; acquires only while active workout UI is open, releases cleanly on minimize/finish/discard/hide, reacquires on visibility return, and handles unsupported/denied states safely
+- **Capacitor & Native Android Project (`capacitor.config.ts`, `android/`, `src/utils/platform.ts`)**: configured `com.liftlog.app` (`LiftLog`, `webDir: 'dist'`, `server.androidScheme: 'https'`), generated native Android project with custom dark/lime launcher icons, splash drawables, `#10120f` status/splash theme, `@capacitor/app` hardware back button routing (`resolveAndroidBackDecision`), and `@capacitor/splash-screen` startup hide
+- **Phase 11 Automated Tests (`tests/v11PwaAndAndroid.test.tsx`)**: added 13 tests covering manifest & PNG icon integrity, Vite PWA config, SW registration/native-skip/update reload guards, `beforeinstallprompt` & offline UI states, Web & native Wake Lock lifecycle + fallback, Capacitor/Android manifest/permissions verification, back navigation rules, and Dexie close/reopen persistence
+
 ## Version 10.1.0 – Independent Audit Fixes
 
 ### Fixed

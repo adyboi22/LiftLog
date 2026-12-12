@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CirclePlus,
@@ -28,6 +28,7 @@ interface RoutineListProps {
   onDuplicateRoutine: (id: string) => Routine | null;
   onStartRoutine: (routine: Routine) => void;
   onRepeatLastSession: (session: WorkoutSession) => void;
+  backHandlerRef?: { current: (() => boolean) | null };
 }
 
 type FormState =
@@ -46,12 +47,35 @@ export default function RoutineList({
   onDuplicateRoutine,
   onStartRoutine,
   onRepeatLastSession,
+  backHandlerRef,
 }: RoutineListProps) {
   const [formState, setFormState] = useState<FormState>({ mode: 'closed' });
   const [deleteTarget, setDeleteTarget] = useState<Routine | null>(null);
   const [startErrorId, setStartErrorId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [muscleFilter, setMuscleFilter] = useState<MuscleGroup | 'All'>('All');
+  const formBackOverlayRef = useRef<(() => boolean) | null>(null);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (deleteTarget) {
+        setDeleteTarget(null);
+        return true;
+      }
+      if (formState.mode !== 'closed') {
+        if (formBackOverlayRef.current?.()) {
+          return true;
+        }
+        setFormState({ mode: 'closed' });
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, deleteTarget, formState.mode]);
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((ex) => [ex.id, ex])),
@@ -295,6 +319,7 @@ export default function RoutineList({
           allExercises={allExercises}
           onSave={handleSave}
           onClose={() => setFormState({ mode: 'closed' })}
+          backHandlerRef={formBackOverlayRef}
         />
       )}
 

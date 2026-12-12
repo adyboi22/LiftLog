@@ -18,6 +18,7 @@ interface RoutineFormProps {
   allExercises: Exercise[];
   onSave: (data: RoutineFormData) => void;
   onClose: () => void;
+  backHandlerRef?: { current: (() => boolean) | null };
 }
 
 interface DraftExercise {
@@ -44,7 +45,7 @@ function toDraft(item: RoutineExercise): DraftExercise {
   };
 }
 
-export default function RoutineForm({ routine, allExercises, onSave, onClose }: RoutineFormProps) {
+export default function RoutineForm({ routine, allExercises, onSave, onClose, backHandlerRef }: RoutineFormProps) {
   const [name, setName] = useState(routine?.name ?? '');
   const [notes, setNotes] = useState(routine?.notes ?? '');
   const [items, setItems] = useState<DraftExercise[]>(() =>
@@ -73,6 +74,20 @@ export default function RoutineForm({ routine, allExercises, onSave, onClose }: 
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose, pickerMode]);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (pickerMode !== 'closed') {
+        setPickerMode('closed');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, pickerMode]);
 
   function addExerciseFromLibrary(exercise: Exercise) {
     setItems((current) => [

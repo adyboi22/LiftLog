@@ -1,0 +1,37 @@
+appId: com.liftlog.app
+name: "Phase 11 Baseline Backup Export"
+---
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "YOUR PERSONAL WORKOUT ENGINE"
+    timeout: 15000
+
+- tapOn:
+    text: "^Settings$"
+    index: 0
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "MAKE LIFTLOG YOURS"
+    timeout: 10000
+
+- scrollUntilVisible:
+    element: "Export JSON"
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: 00-settings-before-export
+
+- tapOn:
+    text: ".*Export JSON.*"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: ".*liftlog-backup-.*"
+    timeout: 10000
+- takeScreenshot: 00-share-sheet
+
+# Cancel share sheet cleanly (backup file is already written in app cache)
+- back
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: ".*Share canceled.*"
+    timeout: 10000
+- takeScreenshot: 00-export-canceled-banner

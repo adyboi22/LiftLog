@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { SplashScreen } from '@capacitor/splash-screen';
 import {
   AlertTriangle,
   BookOpen,
@@ -12,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  WifiOff,
   X,
 } from 'lucide-react';
 import ProgressAnalytics from './components/analytics/ProgressAnalytics';
@@ -20,6 +23,7 @@ import UndoToast from './components/common/UndoToast';
 import DashboardHome from './components/dashboard/DashboardHome';
 import ExerciseLibrary from './components/exercises/ExerciseLibrary';
 import RoutineList from './components/routines/RoutineList';
+import AppInstallCard from './components/settings/AppInstallCard';
 import DataManagement from './components/settings/DataManagement';
 import ActiveWorkout from './components/workout/ActiveWorkout';
 import DuplicateWorkoutModal from './components/workout/DuplicateWorkoutModal';
@@ -30,13 +34,16 @@ import WorkoutList from './components/workout/WorkoutList';
 import WorkoutSummary from './components/workout/WorkoutSummary';
 import { BUILT_IN_EXERCISES } from './data/exercises';
 import { useLiftLogStore } from './hooks/useLiftLogStore';
+import { usePwaStatus } from './hooks/usePwaStatus';
 import { useRestTimer } from './hooks/useRestTimer';
+import { useWakeLock } from './hooks/useWakeLock';
 import { MUSCLE_GROUPS, type Exercise, type MuscleGroup } from './types/exercise';
 import type { Routine } from './types/routine';
 import type { WorkoutSession } from './types/session';
 import type { Workout, WorkoutStatus, WorkoutType } from './types/workout';
 import { getDateRangeCutoff } from './utils/analytics';
 import { toDateKey } from './utils/date';
+import { isNativeApp, resolveAndroidBackDecision } from './utils/platform';
 import { type RestTimerState, formatCountdown } from './utils/restTimer';
 import {
   closePendingRestOnSession,
@@ -120,6 +127,29 @@ function App() {
   const [editingSession, setEditingSession] = useState<WorkoutSession | null>(null);
   const [duplicateTarget, setDuplicateTarget] = useState<{ workout?: Workout | null; session?: WorkoutSession | null } | null>(null);
   const [progressExerciseId, setProgressExerciseId] = useState<string | null>(null);
+  const [keepScreenAwake, setKeepScreenAwake] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('liftlog_keep_awake');
+      return saved === null ? true : saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const pwa = usePwaStatus();
+  const wakeLockEnabled = Boolean(activeWorkout && activeWorkoutOpen && keepScreenAwake);
+  const { status: wakeLockStatus } = useWakeLock(wakeLockEnabled);
+  const activeBackOverlayRef = useRef<(() => boolean) | null>(null);
+  const tabBackOverlayRef = useRef<(() => boolean) | null>(null);
+
+  function toggleKeepScreenAwake(next: boolean) {
+    setKeepScreenAwake(next);
+    try {
+      window.localStorage.setItem('liftlog_keep_awake', String(next));
+    } catch {
+      // Ignore storage failures
+    }
+  }
 
   const [diaryQuery, setDiaryQuery] = useState('');
   const [diaryTypeFilter, setDiaryTypeFilter] = useState<'All' | WorkoutType>('All');
@@ -133,7 +163,88 @@ function App() {
     if (activeWorkout) {
       setActiveWorkoutOpen(true);
     }
+    if (isNativeApp()) {
+      void SplashScreen.hide().catch(() => {});
+    }
   }, [store.hydrated, activeWorkout]);
+
+  const androidBackHandlerRef = useRef<() => void>(() => {});
+  androidBackHandlerRef.current = () => {
+    if (activeWorkout && activeWorkoutOpen && activeBackOverlayRef.current?.()) {
+      return;
+    }
+    const hasTopLevelModal = Boolean(
+      editingSession
+      || duplicateTarget
+      || summarySession
+      || pendingStart
+      || deleteTarget
+      || formOpen,
+    );
+    const hasActiveWorkoutOpen = Boolean(activeWorkout && activeWorkoutOpen);
+    const closedTabOverlay = !hasTopLevelModal && !hasActiveWorkoutOpen
+      ? Boolean(tabBackOverlayRef.current?.())
+      : false;
+
+    const decision = resolveAndroidBackDecision({
+      hasEditingSession: Boolean(editingSession),
+      hasDuplicateTarget: Boolean(duplicateTarget),
+      hasSummarySession: Boolean(summarySession),
+      hasPendingStart: Boolean(pendingStart),
+      hasDeleteTarget: Boolean(deleteTarget),
+      hasFormOpen: formOpen,
+      isActiveWorkoutOpen: hasActiveWorkoutOpen,
+      hasTabOverlayOpen: closedTabOverlay,
+      activeTab: tab,
+    });
+    switch (decision) {
+      case 'close-editing-session':
+        setEditingSession(null);
+        break;
+      case 'close-duplicate':
+        setDuplicateTarget(null);
+        break;
+      case 'close-summary':
+        setSummarySession(null);
+        break;
+      case 'close-pending-start':
+        setPendingStart(null);
+        break;
+      case 'close-delete-confirm':
+        setDeleteTarget(null);
+        break;
+      case 'close-workout-form':
+        setFormOpen(false);
+        setEditingWorkout(undefined);
+        break;
+      case 'minimize-active-workout':
+        setActiveWorkoutOpen(false);
+        break;
+      case 'close-tab-overlay':
+        break;
+      case 'go-home':
+        setTab('Home');
+        break;
+      case 'exit-app':
+        void CapacitorApp.exitApp();
+        break;
+    }
+  };
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let disposed = false;
+    const handlePromise = CapacitorApp.addListener('backButton', () => {
+      androidBackHandlerRef.current();
+    });
+    return () => {
+      disposed = true;
+      void handlePromise.then((h) => {
+        if (disposed) return h.remove();
+        return h.remove();
+      }).catch(() => {});
+    };
+  }, []);
 
   const allExercises = useMemo<Exercise[]>(
     () => [...BUILT_IN_EXERCISES, ...customExercises],
@@ -372,6 +483,8 @@ function App() {
           autosaveStatus={store.autosaveStatus}
           persistError={store.persistError}
           onRetrySave={() => void handleRetrySave()}
+          wakeLockStatus={wakeLockStatus}
+          backHandlerRef={activeBackOverlayRef}
           undoToast={undoToast}
           onPushUndo={pushUndo}
           onPerformUndo={() => void performUndo()}
@@ -438,6 +551,41 @@ function App() {
             >
               <RefreshCw size={12} /> {store.retryingSave ? 'Retrying…' : 'Retry'}
             </button>
+          </div>
+        )}
+
+        {!pwa.isNative && !pwa.isOnline && (
+          <div className="recovery-banner offline-info-banner" role="status">
+            <div className="recovery-banner-copy">
+              <WifiOff size={15} />
+              <span>Offline mode — local IndexedDB workouts, routines &amp; analytics remain ready.</span>
+            </div>
+          </div>
+        )}
+
+        {pwa.updateAvailable && !activeWorkout && (
+          <div className="recovery-banner pwa-update-banner" role="status">
+            <div className="recovery-banner-copy">
+              <RefreshCw size={15} />
+              <span>A new LiftLog update is ready. Your local workouts remain safe.</span>
+            </div>
+            <div className="undo-toast-actions">
+              <button
+                type="button"
+                className="secondary-button retry-save-btn"
+                onClick={pwa.applyUpdate}
+              >
+                Update
+              </button>
+              <button
+                type="button"
+                className="mini-icon-btn"
+                aria-label="Dismiss update notice"
+                onClick={pwa.dismissUpdateNotice}
+              >
+                <X size={13} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -657,6 +805,7 @@ function App() {
             onDuplicateRoutine={duplicateRoutine}
             onStartRoutine={requestStartRoutine}
             onRepeatLastSession={(previous) => requestRepeatSession(previous)}
+            backHandlerRef={tabBackOverlayRef}
           />
         </>}
 
@@ -668,6 +817,7 @@ function App() {
             onAddExercise={addExercise}
             onUpdateExercise={updateExercise}
             onDeleteExercise={deleteExercise}
+            backHandlerRef={tabBackOverlayRef}
           />
         </>}
 
@@ -690,6 +840,15 @@ function App() {
           <div className="setting-row"><div><strong>Weight unit</strong><p>Default unit for your workout records</p></div><span className="pill">kg</span></div>
           <div className="setting-row"><div><strong>Data storage</strong><p>All workouts, custom exercises, routines, sessions, and active workouts are persisted in local IndexedDB via Dexie.js.</p></div><span className="pill green-pill">IndexedDB</span></div>
 
+          <div className="section-heading"><h2>App, offline &amp; screen lock</h2><span className="muted small">PWA &amp; device behavior</span></div>
+          <AppInstallCard
+            pwa={pwa}
+            keepScreenAwake={keepScreenAwake}
+            wakeLockStatus={wakeLockStatus}
+            hasActiveWorkout={Boolean(activeWorkout)}
+            onToggleKeepAwake={toggleKeepScreenAwake}
+          />
+
           <div className="section-heading"><h2>Backup &amp; data safety</h2><span className="muted small">Offline JSON export &amp; restore</span></div>
           <DataManagement
             counts={{
@@ -704,6 +863,7 @@ function App() {
             onExportBackup={store.exportBackup}
             onRestoreBackup={store.restoreBackup}
             onRerunMigration={store.rerunMigration}
+            backHandlerRef={tabBackOverlayRef}
           />
         </>}
       </section>

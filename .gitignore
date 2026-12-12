@@ -22,3 +22,12 @@ coverage/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Android Studio local metadata & signing secrets
+android/.idea/
+android/gradle/gradle-daemon-jvm.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key

@@ -24,6 +24,7 @@ interface ExerciseLibraryProps {
   onAddExercise: (data: ExerciseFormData) => CustomExercise;
   onUpdateExercise: (id: string, data: ExerciseFormData) => void;
   onDeleteExercise: (id: string) => void;
+  backHandlerRef?: { current: (() => boolean) | null };
 }
 
 type FormState =
@@ -32,7 +33,7 @@ type FormState =
   | { mode: 'edit'; exercise: CustomExercise };
 
 export default function ExerciseLibrary({
-  customExercises, onAddExercise, onUpdateExercise, onDeleteExercise,
+  customExercises, onAddExercise, onUpdateExercise, onDeleteExercise, backHandlerRef,
 }: ExerciseLibraryProps) {
   const [filters, setFilters] = useState<ExerciseFilterState>(DEFAULT_FILTERS);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -59,6 +60,24 @@ export default function ExerciseLibrary({
 
   const closeForm = useCallback(() => setForm({ mode: 'closed' }), []);
   const cancelDelete = useCallback(() => setDeleteTarget(null), []);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (deleteTarget) {
+        cancelDelete();
+        return true;
+      }
+      if (form.mode !== 'closed') {
+        closeForm();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, cancelDelete, closeForm, deleteTarget, form.mode]);
 
   function updateFilters(changes: Partial<ExerciseFilterState>) {
     setFilters((current) => ({ ...current, ...changes }));

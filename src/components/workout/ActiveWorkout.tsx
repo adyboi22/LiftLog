@@ -23,6 +23,7 @@ import type { UndoAction, UndoToastState } from '../../hooks/useLiftLogStore';
 import type { Exercise } from '../../types/exercise';
 import type { ActiveWorkoutSession, LoggedSet, SessionExercise, WorkoutSession } from '../../types/session';
 import type { RestTimerState } from '../../utils/restTimer';
+import type { WakeLockStatus } from '../../utils/wakeLock';
 import {
   clearSetRestRecord,
   createLoggedSetId,
@@ -59,6 +60,8 @@ interface ActiveWorkoutProps {
   autosaveStatus?: 'saved' | 'saving' | 'error';
   persistError?: string | null;
   onRetrySave?: () => void;
+  wakeLockStatus?: WakeLockStatus;
+  backHandlerRef?: { current: (() => boolean) | null };
   undoToast?: UndoToastState | null;
   onPushUndo?: (action: UndoAction) => void;
   onPerformUndo?: () => void;
@@ -255,6 +258,8 @@ export default function ActiveWorkout({
   autosaveStatus = 'saved',
   persistError = null,
   onRetrySave,
+  wakeLockStatus = 'idle',
+  backHandlerRef,
   undoToast = null,
   onPushUndo,
   onPerformUndo,
@@ -300,6 +305,32 @@ export default function ActiveWorkout({
     setShowInstructions(false);
     setRemoveExerciseConfirm(false);
   }, [active.currentExerciseIndex]);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (pickerMode !== 'closed') {
+        setPickerMode('closed');
+        return true;
+      }
+      if (confirmDiscard) {
+        setConfirmDiscard(false);
+        return true;
+      }
+      if (finishModalOpen) {
+        setFinishModalOpen(false);
+        return true;
+      }
+      if (removeExerciseConfirm) {
+        setRemoveExerciseConfirm(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, confirmDiscard, finishModalOpen, pickerMode, removeExerciseConfirm]);
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((ex) => [ex.id, ex])),
@@ -560,6 +591,9 @@ export default function ActiveWorkout({
             <span className={`autosave-badge ${autosaveStatus}`}>
               {autosaveStatus === 'saving' ? 'Saving…' : autosaveStatus === 'error' ? 'Save error' : 'Saved'}
             </span>
+            {wakeLockStatus === 'active' && (
+              <span className="wake-indicator" title="Screen wake lock active"> · Awake</span>
+            )}
           </span>
         </div>
 

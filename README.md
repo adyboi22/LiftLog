@@ -1,4 +1,4 @@
-# LiftLog – Version 10.1 (Phases 1–10 Maintenance & Audit Fix Release)
+# LiftLog – Version 11.1 (Phase 11 — PWA + Native Android Capacitor, Audit Maintenance Release)
 
 LiftLog is a mobile-first personal workout tracker built with React, TypeScript, Vite, and **IndexedDB via Dexie.js**. All data is stored locally in your browser with deterministic LocalStorage migration, serialized autosave & error recovery, atomic workout completion, and validated JSON backup & restore.
 
@@ -46,6 +46,13 @@ LiftLog is a mobile-first personal workout tracker built with React, TypeScript,
 - **Enhanced Calendar & Filters**: Month/Year dropdown pickers, monthly completed/planned summary, `Today` jump button, plus Diary history search/filtering (text, workout type, status, muscle group, date range) and Routine search/muscle filtering
 - **Historical Editing, Duplication & Scoped Undo**: edit or delete completed sessions directly from `WorkoutSummary` (syncing `sessions` + `workouts` atomically), duplicate workouts onto any target date, and undo deleted workouts/routines or active-workout set/exercise removals via the **Undo** toast
 
+**Phase 11 — Installable PWA & Native Android (Capacitor) (V11 / V11.1)**
+- **PWA Manifest & Icons**: standalone web manifest (`public/manifest.webmanifest`) with `#10120f` / `#b8ed62` theme and PNG/SVG/maskable/Apple touch icon assets
+- **Offline App Shell & Safe Updates**: Workbox Service Worker (`vite-plugin-pwa`, cache `liftlog-v11.1`, obsolete cache cleanup, zero first-visit auto-reloads, forced manual **Check for updates**, and active/minimized workout update gating) while keeping Dexie/IndexedDB data purely local and untouched
+- **Installability UI (`Settings → App, offline & screen lock`)**: captures `beforeinstallprompt` when supported, distinguishes cached offline readiness vs online-only contexts, displays manual install guidance, and provides manual update checks
+- **Screen Wake Lock**: prevents screen sleep while training via Web Wake Lock API or native Android `@capacitor-community/keep-awake`, releasing on minimize/finish/discard/hide
+- **Android Capacitor App (`android/`, `com.liftlog.app`)**: complete Android Gradle project with dark `#10120f` theme, custom launcher icons & splash screens, safe-area inset CSS support for edge-to-edge/cutouts, inner-to-outer hardware back button navigation (`@capacitor/app`), `INTERNET` + `VIBRATE` permissions, native JSON backup share export (`@capacitor/filesystem` + `@capacitor/share`), and persistent WebView storage (`setDomStorageEnabled(true)` + `https` scheme)
+
 ## Requirements
 
 - Node.js (current LTS release) and npm
@@ -72,17 +79,29 @@ Open the URL printed by Vite (normally `http://localhost:5173`).
 ## Production build & automated tests
 
 ```powershell
+npm.cmd ci
 npm.cmd test
 npm.cmd run build
+npm.cmd audit --omit=dev
 ```
 
-`npm.cmd test` runs the Vitest suite (validation, Dexie migration, serialized backup/restore, atomic completion & retry recovery, historical edit sync, analytics filter sync, dashboard counting, React StrictMode & component tests). `npm.cmd run build` runs `tsc -b` (strict TypeScript type check) and `vite build` into `dist/`.
+`npm.cmd test` runs the Vitest suite (validation, Dexie migration, serialized backup/restore, atomic completion & retry recovery, historical edit sync, analytics filter sync, dashboard counting, PWA/SW update guards, native backup share export, Android back handling, React StrictMode & component tests). `npm.cmd run build` runs `tsc -b` (strict TypeScript type check) and `vite build` into `dist/`.
 
 ## Backup & Restore
 
 1. Open the **Settings** tab and scroll to **Backup & data safety**.
-2. Click **Export JSON** to download `liftlog-backup-YYYY-MM-DD.json`.
+2. Click **Export JSON** to download `liftlog-backup-YYYY-MM-DD.json` on web/PWA, or write the JSON file to device cache and open the Android system share sheet via `@capacitor/filesystem` + `@capacitor/share` in the Android app.
 3. To restore, click **Choose backup file**, review the validated preview counts, choose **Merge with existing data** or **Replace all existing data**, and confirm.
+
+## Android Capacitor Sync & Debug APK
+
+```powershell
+npm.cmd run build
+npx.cmd cap sync android
+npx.cmd cap open android
+```
+
+Requires Node.js (`v24.x` / LTS), JDK 21, and Android Studio with Android SDK (`compileSdkVersion = 37`). Build a Debug APK inside Android Studio via **Build → Build Bundle(s) / APK(s) → Build APK(s)** (output: `android/app/build/outputs/apk/debug/app-debug.apk`). See `PROJECT_HANDOVER.md` for complete build and installation steps.
 
 ## Project documents
 

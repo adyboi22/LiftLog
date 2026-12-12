@@ -1,0 +1,330 @@
+appId: com.liftlog.app
+name: "Phase 11 Suite 2B - Diary, Calendar, Filters, Undo and Exercise Library"
+---
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "YOUR PERSONAL WORKOUT ENGINE"
+    timeout: 15000
+
+# 1. Diary & Calendar navigation (Month/Year arrows + Today jump)
+- tapOn:
+    text: "^Diary$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Workout diary"
+    timeout: 10000
+
+- tapOn: "Previous month"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "^Today$"
+- takeScreenshot: 01-diary-prev-month
+- tapOn:
+    text: "^Today$"
+- waitForAnimationToEnd
+
+# 2. Scroll to Selected Date panel & create a planned Custom Diary workout (isolated QA record)
+- scrollUntilVisible:
+    element:
+      text: "^Add$"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Add$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Workout type"
+    timeout: 10000
+
+- tapOn:
+    text: "^Push$"
+    below: "Workout type"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^Custom$"
+- waitForAnimationToEnd
+
+- tapOn:
+    below: "Custom workout name"
+    above: "Status"
+- inputText: "QA Diary Mobility"
+- swipe:
+    start: "50%,45%"
+    end: "50%,20%"
+- waitForAnimationToEnd
+- tapOn:
+    below: "Notes"
+    above: "Cancel"
+- inputText: "QA planned session notes"
+- scrollUntilVisible:
+    element:
+      text: "^Add workout$"
+      below: "Notes"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Add workout$"
+    below: "Notes"
+- waitForAnimationToEnd
+
+- scrollUntilVisible:
+    element: "QA Diary Mobility"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: ".*[Pp]lanned.*"
+- assertVisible: "QA planned session notes"
+- takeScreenshot: 02-diary-created
+
+# 3. Toggle status & Edit Diary workout
+- tapOn:
+    text: ".*Mark completed.*"
+    below: "QA Diary Mobility"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: ".*Mark planned.*"
+    timeout: 10000
+
+- tapOn:
+    text: "^Edit$"
+    below: "QA Diary Mobility"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Edit workout"
+    timeout: 10000
+- tapOn:
+    text: "QA planned session notes"
+    below: "Edit workout"
+- eraseText: 35
+- inputText: "QA edited diary notes"
+- scrollUntilVisible:
+    element:
+      text: "^Save changes$"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Save changes$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "QA edited diary notes"
+    timeout: 10000
+- takeScreenshot: 03-diary-edited
+
+# 4. Diary Search & History Filter
+- scrollUntilVisible:
+    element: "Workout diary"
+    direction: UP
+    timeout: 10000
+- swipe:
+    start: "50%,70%"
+    end: "50%,35%"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "All types"
+    timeout: 10000
+- tapOn:
+    below: "Planned"
+    above: "All types"
+- inputText: "QA Diary Mobility"
+- extendedWaitUntil:
+    visible: "HISTORY SEARCH"
+    timeout: 10000
+- assertVisible: "1 result"
+- takeScreenshot: 04-diary-search
+- tapOn:
+    text: "^Clear$"
+- waitForAnimationToEnd
+
+# 5. Delete Diary workout + verify Undo toast restores it + final clean delete
+- scrollUntilVisible:
+    element: "QA Diary Mobility"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Delete$"
+    below: "QA Diary Mobility"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Delete this workout?"
+    timeout: 10000
+- tapOn:
+    text: "^Delete workout$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: 'Deleted "QA Diary Mobility"'
+    timeout: 10000
+- tapOn:
+    text: ".*Undo.*"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "QA Diary Mobility"
+    timeout: 10000
+- takeScreenshot: 05-diary-undo-restored
+
+# Delete permanently for clean baseline
+- tapOn:
+    text: "^Delete$"
+    below: "QA Diary Mobility"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^Delete workout$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: 'Deleted "QA Diary Mobility"'
+    timeout: 10000
+- tapOn:
+    text: "Dismiss undo"
+    optional: true
+- waitForAnimationToEnd
+- assertNotVisible: "QA Diary Mobility"
+
+# 6. Exercise Library: built-in count, punctuation search, aliases, expand instructions, filters
+- tapOn:
+    text: "^Exercises$"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Exercise library"
+    direction: UP
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Browse exercises, check how to perform them, and add your own."
+    timeout: 10000
+
+# Punctuation-tolerant search + expand instructions
+- tapOn:
+    below: "Browse exercises, check how to perform them, and add your own."
+    above: "Muscle group"
+- inputText: "pushup"
+- extendedWaitUntil:
+    visible: ".*Push-Up.*"
+    timeout: 10000
+- tapOn: ".*Push-Up.*"
+- scrollUntilVisible:
+    element: "How to do it"
+    direction: DOWN
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "How to do it"
+    timeout: 10000
+- takeScreenshot: 06-exercise-expanded
+- scrollUntilVisible:
+    element: "Clear search"
+    direction: UP
+    timeout: 10000
+- tapOn: "Clear search"
+- waitForAnimationToEnd
+
+# Muscle alias search ("quads")
+- tapOn:
+    below: "Browse exercises, check how to perform them, and add your own."
+    above: "Muscle group"
+- inputText: "quads"
+- extendedWaitUntil:
+    visible: ".*Barbell Back Squat.*"
+    timeout: 10000
+- tapOn: "Clear search"
+- waitForAnimationToEnd
+
+# Chip filters + Clear filters
+- tapOn:
+    text: "^Chest$"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^Dumbbell$"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Create exercise"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: ".*of 67 exercises.*"
+- takeScreenshot: 07-exercise-filtered
+- tapOn:
+    text: "Clear filters"
+    index: 0
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Create exercise"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: ".*67 exercises.*"
+
+# 7. Custom Exercise CRUD (Create, Edit, Delete)
+- tapOn:
+    text: "^Create exercise$"
+    index: 0
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Create custom exercise"
+    timeout: 10000
+- tapOn: "Exercise name"
+- inputText: "QA Temp Press"
+- tapOn: "Select a muscle group"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^Chest$"
+- waitForAnimationToEnd
+- tapOn: "Select equipment"
+- waitForAnimationToEnd
+- tapOn:
+    text: "^Dumbbell$"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Create exercise"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Create exercise$"
+- waitForAnimationToEnd
+
+- scrollUntilVisible:
+    element: "QA Temp Press"
+    direction: DOWN
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "QA Temp Press"
+    timeout: 10000
+- assertVisible: "Custom"
+- takeScreenshot: 08-custom-exercise-created
+
+# Edit custom exercise
+- tapOn:
+    text: "^Edit$"
+    below: "QA Temp Press"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Edit custom exercise"
+    timeout: 10000
+- tapOn:
+    text: "QA Temp Press"
+    below: "Edit custom exercise"
+- eraseText: 25
+- inputText: "QA Temp Press Edited"
+- scrollUntilVisible:
+    element: "Save changes"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Save changes$"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "QA Temp Press Edited"
+    direction: DOWN
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "QA Temp Press Edited"
+    timeout: 10000
+- takeScreenshot: 09-custom-exercise-edited
+
+# Delete custom exercise
+- tapOn:
+    text: "^Delete$"
+    below: "QA Temp Press Edited"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Delete this exercise?"
+    timeout: 10000
+- tapOn:
+    text: "^Delete exercise$"
+- waitForAnimationToEnd
+- assertNotVisible: "QA Temp Press Edited"
+- assertVisible: ".*67 exercises.*"
+- takeScreenshot: 10-exercises-clean

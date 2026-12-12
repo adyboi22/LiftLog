@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,6 +16,7 @@ import {
 } from '../../db/backup';
 import { DB_VERSION } from '../../db/liftlogDb';
 import type { MigrationReport } from '../../db/migration';
+import { type NativeBackupExporterDeps, exportBackupFile } from '../../utils/backupExport';
 import { toDateKey } from '../../utils/date';
 
 interface DataManagementProps {
@@ -31,6 +32,8 @@ interface DataManagementProps {
   onExportBackup: () => Promise<LiftLogBackup>;
   onRestoreBackup: (backup: LiftLogBackup, mode: RestoreMode) => Promise<RestoreResult>;
   onRerunMigration: () => Promise<MigrationReport>;
+  nativeExporter?: NativeBackupExporterDeps;
+  backHandlerRef?: { current: (() => boolean) | null };
 }
 
 interface PendingImport {
@@ -47,6 +50,8 @@ export default function DataManagement({
   onExportBackup,
   onRestoreBackup,
   onRerunMigration,
+  nativeExporter,
+  backHandlerRef,
 }: DataManagementProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
@@ -55,29 +60,44 @@ export default function DataManagement({
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [restoreMode, setRestoreMode] = useState<RestoreMode>('merge');
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (pendingImport && !importing) {
+        setPendingImport(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, importing, pendingImport]);
 
   async function handleExport() {
     setErrorMsg('');
+    setInfoMsg('');
     setStatusMsg('');
     setExporting(true);
     try {
       const payload = await onExportBackup();
       const json = serializeBackupJson(payload);
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `liftlog-backup-${toDateKey(new Date())}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      setStatusMsg(
-        `Exported backup (${payload.data.workouts.length} workouts, ${payload.data.routines.length} routines, ${payload.data.sessions.length} sessions, ${payload.data.customExercises.length} custom exercises).`,
-      );
+      const fileName = `liftlog-backup-${toDateKey(new Date())}.json`;
+      const exportResult = await exportBackupFile(json, fileName, nativeExporter);
+      const summary = `${payload.data.workouts.length} workouts, ${payload.data.routines.length} routines, ${payload.data.sessions.length} sessions, ${payload.data.customExercises.length} custom exercises`;
+
+      if (exportResult.outcome === 'canceled') {
+        setInfoMsg(`Share canceled — backup ${fileName} was not sent.`);
+      } else if (exportResult.outcome === 'shared') {
+        setStatusMsg(`Prepared & opened share sheet for ${fileName} (${summary}).`);
+      } else {
+        setStatusMsg(`Exported backup (${summary}).`);
+      }
     } catch {
-      setErrorMsg('Could not create backup file from the local database.');
+      setErrorMsg('Could not create or share backup file from local storage.');
     } finally {
       setExporting(false);
     }
@@ -351,6 +371,11 @@ export default function DataManagement({
       {errorMsg && (
         <p className="db-feedback error" role="alert">
           <AlertTriangle size={15} /> {errorMsg}
+        </p>
+      )}
+      {infoMsg && (
+        <p className="db-feedback info" role="status">
+          <Database size={15} /> {infoMsg}
         </p>
       )}
       {statusMsg && (
