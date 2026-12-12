@@ -1,0 +1,144 @@
+appId: com.liftlog.app
+name: "Phase 11 Flow 02 - Routine CRUD (Create, Edit, Verify, Delete)"
+---
+# Precondition: LiftLog is force-stopped (data preserved) and cold-launched via run-maestro.ps1
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "YOUR PERSONAL WORKOUT ENGINE"
+    timeout: 15000
+
+# 1. Navigate to Routines tab
+- tapOn:
+    text: "^Routines$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "CUSTOM TRAINING PLANS"
+    timeout: 10000
+- assertVisible:
+    text: "^New routine$"
+- takeScreenshot: 01-routines-initial
+
+# 2. Create a temporary test routine (safe against any existing user routines)
+- tapOn:
+    text: "^New routine$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Create custom routine"
+    timeout: 10000
+
+- tapOn: "Routine name"
+- inputText: "QA Temp Routine"
+
+# Add an exercise from ExercisePickerModal
+- tapOn:
+    text: "^Add exercise$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Add exercises to routine"
+    timeout: 10000
+- tapOn: "Search exercises"
+- inputText: "Barbell Bench Press"
+- extendedWaitUntil:
+    visible: ".*Barbell Bench Press.*"
+    timeout: 10000
+- tapOn: ".*Barbell Bench Press.*"
+- assertVisible: "Added"
+- tapOn:
+    text: "^Done$"
+- waitForAnimationToEnd
+
+# Verify draft exercise appears in RoutineForm and submit
+- assertVisible: ".*Barbell Bench Press.*"
+- takeScreenshot: 02-routine-create-form
+- scrollUntilVisible:
+    element: "Create routine"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Create routine$"
+- waitForAnimationToEnd
+
+# 3. Isolate & verify the newly created temporary routine (never touch existing user routines)
+- extendedWaitUntil:
+    visible: "Search routines"
+    timeout: 10000
+- tapOn: "Search routines"
+- inputText: "QA Temp Routine"
+- extendedWaitUntil:
+    visible: "1 exercise · 3 planned sets"
+    timeout: 10000
+- assertVisible: "QA Temp Routine"
+- assertVisible: ".*Barbell Bench Press.*"
+- assertVisible: "3 × 10"
+- takeScreenshot: 03-routine-created
+
+# 4. Edit the temporary routine (name + target weight)
+- tapOn:
+    text: "^Edit$"
+    below: "1 exercise · 3 planned sets"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Edit routine"
+    timeout: 10000
+
+- tapOn:
+    text: "QA Temp Routine"
+    below: "Edit routine"
+- eraseText: 30
+- inputText: "QA Temp Routine Edited"
+
+- scrollUntilVisible:
+    element: "Weight (kg, opt.)"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Weight (kg, opt.)"
+- inputText: "60"
+- takeScreenshot: 04-routine-edit-form
+
+- scrollUntilVisible:
+    element: "Save routine"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "^Save routine$"
+- waitForAnimationToEnd
+
+# Verify edited routine card (still matched by search query "QA Temp Routine")
+- extendedWaitUntil:
+    visible: "QA Temp Routine Edited"
+    timeout: 10000
+- assertVisible: ".*3 × 10 · 60 kg.*"
+- takeScreenshot: 05-routine-edited
+
+# 5. Delete only the temporary test routine and verify removal
+- tapOn:
+    text: "^Delete$"
+    below: "QA Temp Routine Edited"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Delete this routine?"
+    timeout: 10000
+- assertVisible: ".*QA Temp Routine Edited.*"
+- takeScreenshot: 06-routine-delete-confirm
+
+- tapOn:
+    text: "^Delete routine$"
+- waitForAnimationToEnd
+
+# Verify UndoToast shows, dismiss it, then confirm routine card is gone
+- extendedWaitUntil:
+    visible: 'Deleted routine "QA Temp Routine Edited"'
+    timeout: 10000
+- tapOn:
+    text: "Dismiss undo"
+    optional: true
+- waitForAnimationToEnd
+- assertNotVisible: "QA Temp Routine Edited"
+- takeScreenshot: 07-routine-deleted
+
+# Clear search filter if other routines exist so Routines returns to clean baseline
+- tapOn:
+    text: "Clear filters"
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 08-routines-clean

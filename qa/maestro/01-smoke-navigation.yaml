@@ -1,0 +1,70 @@
+appId: com.liftlog.app
+name: "Phase 11 Smoke Test - Launch and 6-Tab Navigation"
+---
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "YOUR PERSONAL WORKOUT ENGINE"
+    timeout: 15000
+- assertVisible: "Home"
+- takeScreenshot: 01-home
+
+- tapOn:
+    text: "^Diary$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Workout diary"
+    timeout: 10000
+- assertVisible: "YOUR TRAINING RECORDS"
+- takeScreenshot: 02-diary
+
+- tapOn:
+    text: "^Routines$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "CUSTOM TRAINING PLANS"
+    timeout: 10000
+- assertVisible: "Routines"
+- takeScreenshot: 03-routines
+
+- tapOn:
+    text: "^Exercises$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Exercise library"
+    timeout: 10000
+- assertVisible: "YOUR MOVEMENT REFERENCE"
+- takeScreenshot: 04-exercises
+
+- tapOn:
+    text: "^Progress$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "PROGRESSIVE OVERLOAD ANALYTICS"
+    timeout: 10000
+- assertVisible: "Progress"
+- takeScreenshot: 05-progress
+
+- tapOn:
+    text: "^Settings$"
+    index: 0
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "MAKE LIFTLOG YOURS"
+    timeout: 10000
+- assertVisible: "Android App"
+- takeScreenshot: 06-settings
+- scrollUntilVisible:
+    element: "Local IndexedDB (Dexie v1)"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Local IndexedDB (Dexie v1)"
+- takeScreenshot: 06-settings-data
+
+- tapOn:
+    text: "^Home$"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Your overview"
+    timeout: 10000
+- assertVisible: "Quick-add workout"
+- takeScreenshot: 07-home-return
